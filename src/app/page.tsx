@@ -37,7 +37,7 @@ export default function Home() {
           ሀ ለ ሐ መ
         </p>
         <h1 className="max-w-reading text-4xl font-semibold tracking-tight sm:text-5xl">
-          Learn to read and speak Amharic.
+          Learn to read Amharic.
         </h1>
         <p className="max-w-reading text-lg leading-relaxed text-muted-foreground">
           Abugida is a free website for learning Amharic, made for people growing up away from Ethiopia. It starts

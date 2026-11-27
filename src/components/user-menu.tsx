@@ -34,7 +34,9 @@ export async function UserMenu() {
   return (
     <div className="flex items-center gap-3">
       <SessionRefresher />
-      <span className="text-sm text-muted-foreground">{session.user.name}</span>
+      <Link href="/account" className="text-sm text-muted-foreground hover:text-foreground">
+        Account
+      </Link>
       <SignOutButton />
     </div>
   );

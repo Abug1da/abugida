@@ -53,5 +53,15 @@ To restore (practice this on a local database first):
 1. Download the dump you want from the R2 dashboard (bucket `abugida-backups`, folder `postgres/`).
 2. Into local Docker Postgres: `docker compose exec -T postgres psql -U abugida -c "create database restore_test"`, then `docker compose exec -T postgres pg_restore -U abugida --no-owner -d restore_test < abugida-….dump`.
 3. Check it, then restore into production the same way with the production `DATABASE_URL` (Railway's dashboard can open a temporary public connection to the `postgres` service), or copy back only the rows you need.
+4. Re-delete accounts deleted since the dump was taken (the privacy policy promises deleted accounts stay deleted). Before restoring, save the live list: `psql "$PROD_URL" -c "\copy (select user_id from deleted_user) to 'deleted.csv' csv"`. After restoring:
+
+   ```sh
+   psql "$PROD_URL" <<'SQL'
+   create temp table gone (user_id text);
+   \copy gone from 'deleted.csv' csv
+   insert into deleted_user (user_id) select user_id from gone on conflict do nothing;
+   delete from "user" where id in (select user_id from gone);
+   SQL
+   ```
 
 Run a manual backup before a risky migration: `railway redeploy --service backup` runs the job once.

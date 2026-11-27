@@ -21,7 +21,6 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
-    const name = String(formData.get("name") ?? "").trim();
     const email = String(formData.get("email") ?? "").trim();
     const password = String(formData.get("password") ?? "");
 
@@ -29,7 +28,8 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       setError(undefined);
       try {
         const { error } = signup
-          ? await authClient.signUp.email({ name, email, password })
+          ? // No name: we never need it (Better Auth requires the field, so it's stored empty).
+            await authClient.signUp.email({ name: "", email, password })
           : await authClient.signIn.email({ email, password });
         if (error) {
           setError(error.message ?? "Something went wrong. Try again.");
@@ -54,15 +54,18 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="flex flex-col gap-4">
-          {signup && (
-            <div className="grid gap-2">
-              <Label htmlFor="name">Name</Label>
-              <Input id="name" name="name" autoComplete="name" required className="h-10" />
-            </div>
-          )}
           <div className="grid gap-2">
             <Label htmlFor="email">Email</Label>
-            <Input id="email" name="email" type="email" autoComplete="email" required className="h-10" />
+            <Input
+              id="email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              required
+              aria-invalid={!!error}
+              aria-describedby={error ? "auth-error" : undefined}
+              className="h-10"
+            />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="password">Password</Label>
@@ -73,11 +76,33 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               autoComplete={signup ? "new-password" : "current-password"}
               minLength={8}
               required
+              aria-invalid={!!error}
+              aria-describedby={error ? "auth-error" : undefined}
               className="h-10"
             />
           </div>
+          {signup && (
+            <div className="flex flex-col gap-2 text-sm">
+              <div className="flex items-start gap-2">
+                <input id="agree" type="checkbox" name="agree" required className="mt-0.5 size-4 shrink-0 accent-primary" />
+                <label htmlFor="agree">I&apos;m 13 or older (16 in some EU countries) and I agree to the Terms.</label>
+              </div>
+              {/* Links stay outside the <label>: links inside labels confuse screen readers. */}
+              <p className="text-muted-foreground">
+                Younger learners can use a parent&apos;s account. Read the{" "}
+                <Link href="/terms" target="_blank" className="font-medium text-primary underline underline-offset-4">
+                  Terms<span className="sr-only"> (opens in a new tab)</span>
+                </Link>{" "}
+                and how we handle your data in the{" "}
+                <Link href="/privacy" target="_blank" className="font-medium text-primary underline underline-offset-4">
+                  Privacy policy<span className="sr-only"> (opens in a new tab)</span>
+                </Link>
+                .
+              </p>
+            </div>
+          )}
           {error && (
-            <p role="alert" className="text-sm text-destructive">
+            <p id="auth-error" role="alert" className="text-sm text-destructive">
               {error}
             </p>
           )}

@@ -18,7 +18,7 @@ export function LearnCards({ cards }: { cards: Card[] }) {
             <Button
               variant="ghost"
               size="sm"
-              aria-label={`Play ${c.fidel}`}
+              aria-label={`Listen to ${c.fidel}`}
               onClick={() => void new Audio(c.audioUrl!).play().catch(() => {})}
             >
               <Volume2 /> Listen

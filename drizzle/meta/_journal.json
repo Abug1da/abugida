@@ -15,6 +15,13 @@
       "when": 1795749996369,
       "tag": "0001_fidel",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795771698190,
+      "tag": "0002_deleted_user",
+      "breakpoints": true
     }
   ]
 }

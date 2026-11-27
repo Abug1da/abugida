@@ -11,7 +11,7 @@ const fidelSerif = Noto_Serif_Ethiopic({ variable: "--font-noto-serif-ethiopic",
 
 export const metadata: Metadata = {
   title: { default: "Abugida", template: "%s · Abugida" },
-  description: "Learn to read and speak Amharic, free.",
+  description: "Learn to read Amharic, free. Start with the fidel, the script Amharic is written in.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -4,10 +4,12 @@ import type { ReactNode } from "react";
 /* Shared bits for /privacy and /terms. Plain-English policies, not lawyered: keep them true to
    what the code does, and update LAST_UPDATED (and tell users of big changes) when they change. */
 
-export const LAST_UPDATED = "November 27, 2026";
+export const LAST_UPDATED = "December 1, 2026";
 export const CONTACT = "support@theabugida.org";
 
-// TODO(Nathan): who "we" is. Until a legal entity exists this is the people running the project.
+// Who "we" is. No legal entity yet (as of Nov 2026 the team is preparing to file one): when it's
+// registered, put its name here, drop the "isn't a registered organization yet" paragraph in /privacy, and
+// update LAST_UPDATED.
 export const OPERATOR = "the Abugida team";
 // TODO(Nathan): the governing-law state or country for the Terms.
 export const GOVERNING_LAW = "the State of Texas, USA";

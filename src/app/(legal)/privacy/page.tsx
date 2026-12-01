@@ -12,6 +12,11 @@ export default function Page() {
         Abugida is a free website for learning Amharic, run by {OPERATOR} (&ldquo;we&rdquo;). We collect as little as we
         can, we don&apos;t sell or share your data, and we don&apos;t use ads, analytics or tracking.
       </p>
+      <p className="leading-relaxed">
+        Abugida isn&apos;t a registered organization yet. We&apos;re setting one up, and we&apos;ll update this page
+        when it exists. Until then, the team running Abugida is responsible for your data, and you can reach us at{" "}
+        <Mail />.
+      </p>
 
       <Section title="What we collect">
         <ul>

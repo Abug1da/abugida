@@ -29,7 +29,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       try {
         const { error } = signup
           ? // No name: we never need it (Better Auth requires the field, so it's stored empty).
-            await authClient.signUp.email({ name: "", email, password })
+            await authClient.signUp.email({ name: "", email, password, callbackURL: "/email-confirmed" })
           : await authClient.signIn.email({ email, password });
         if (error) {
           setError(error.message ?? "Something went wrong. Try again.");
@@ -47,7 +47,9 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   return (
     <Card className="w-full max-w-sm [--card-spacing:--spacing(6)]">
       <CardHeader>
-        <CardTitle className="text-xl font-semibold">{signup ? "Create your account" : "Welcome back"}</CardTitle>
+        <CardTitle>
+          <h1 className="text-xl font-semibold">{signup ? "Create your account" : "Welcome back"}</h1>
+        </CardTitle>
         <CardDescription>
           {signup ? "Abugida is free. Your progress is saved to your account." : "Log in to pick up where you left off."}
         </CardDescription>
@@ -80,6 +82,11 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               aria-describedby={error ? "auth-error" : undefined}
               className="h-10"
             />
+            {!signup && (
+              <Link href="/forgot-password" className="justify-self-end text-sm text-primary underline underline-offset-4">
+                Forgot your password?
+              </Link>
+            )}
           </div>
           {signup && (
             <div className="flex flex-col gap-2 text-sm">

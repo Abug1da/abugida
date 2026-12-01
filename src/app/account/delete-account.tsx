@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -64,7 +65,11 @@ export function DeleteAccount() {
         </Button>
       </div>
       <p className="text-sm text-muted-foreground">
-        Forgot your password? Email{" "}
+        Forgot your password?{" "}
+        <Link href="/forgot-password" className="text-primary underline underline-offset-4">
+          Reset it
+        </Link>
+        , or email{" "}
         <a href="mailto:support@theabugida.org" className="text-primary underline underline-offset-4">
           support@theabugida.org
         </a>{" "}

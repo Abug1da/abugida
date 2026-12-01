@@ -44,6 +44,15 @@ The service and database are described in `.railway/railway.ts` (Railway infrast
    - sign-in sets a `__Secure-` cookie;
    - `railway config plan` shows no drift.
 
+## Email
+
+Account emails (confirm your address, reset your password) go through [Resend](https://resend.com) from `no-reply@mail.theabugida.org`, with replies to support@theabugida.org. The code is `src/lib/email/` and the hooks in `src/lib/auth/config.ts`. Locally, leave `RESEND_API_KEY` unset and the emails are printed to the server console, links included.
+
+- Sending domain: `mail.theabugida.org` is verified in Resend. Its SPF, DKIM and bounce records live on the `mail` subdomain in Cloudflare DNS, so the apex SPF and MX stay Google Workspace's. A `_dmarc` record covers both.
+- The production key is a send-only key limited to that domain, set as `RESEND_API_KEY` on `web`. Open and click tracking are off (the privacy policy promises no tracking).
+- Each address gets at most 3 account emails an hour (`email_send` table), on top of Better Auth's per-IP limits.
+- Only account email is allowed. Newsletters would need consent, an unsubscribe link and a privacy policy change.
+
 ## Backups
 
 The `backup` service on Railway runs `backup/backup.sh` every night at 09:00 UTC: `pg_dump` of the production database, uploaded to the private R2 bucket `abugida-backups` under `postgres/`. The bucket locks each dump for 30 days and deletes it after 31. healthchecks.io emails support@theabugida.org if a night is missed. Dumps contain emails and password hashes, so the bucket must never be made public.

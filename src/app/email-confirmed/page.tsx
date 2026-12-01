@@ -1,0 +1,36 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { buttonVariants } from "@/components/ui/button";
+
+export const metadata: Metadata = { title: "Confirm your email" };
+
+// Where the link in the verification email lands. Better Auth adds ?error= when the link has
+// expired or was already used; it works signed in or out.
+export default async function Page({ searchParams }: PageProps<"/email-confirmed">) {
+  const { error } = await searchParams;
+
+  return (
+    <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-3 px-gutter py-section text-center">
+      {error ? (
+        <>
+          <h1 className="text-xl font-semibold">This link has expired</h1>
+          <p className="text-muted-foreground">
+            Confirmation links work for 24 hours. Log in, then use &ldquo;Send the link again&rdquo; at the top of the
+            page.
+          </p>
+          <Link href="/login" className={buttonVariants({ variant: "outline" })}>
+            Log in
+          </Link>
+        </>
+      ) : (
+        <>
+          <h1 className="text-xl font-semibold">Your email is confirmed</h1>
+          <p className="text-muted-foreground">Thanks. You can now reset your password by email if you ever need to.</p>
+          <Link href="/lessons" className={buttonVariants()}>
+            Go to your lessons
+          </Link>
+        </>
+      )}
+    </main>
+  );
+}

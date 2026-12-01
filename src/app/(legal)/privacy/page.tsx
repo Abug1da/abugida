@@ -45,6 +45,14 @@ export default function Page() {
         <p>We use this data only to run Abugida and your account, which is the service you sign up for.</p>
       </Section>
 
+      <Section title="Email">
+        <p>
+          We only email you about your account: to confirm your address when you sign up, and to reset your password
+          when you ask. No newsletters or marketing. We keep a record of when we sent each one for a day, to stop
+          anyone flooding your inbox.
+        </p>
+      </Section>
+
       <Section title="Cookies">
         <p>
           We use only the cookies needed to keep you signed in. There are no advertising, analytics or tracking cookies,
@@ -64,6 +72,10 @@ export default function Page() {
           <li>
             <strong>Cloudinary</strong> serves lesson audio. When you press Listen, your browser fetches the sound from
             Cloudinary, which sees your IP address.
+          </li>
+          <li>
+            <strong>Resend</strong> sends our account emails (confirming your address and resetting your password), so
+            it sees your email address and the message, and keeps a log of it for up to 30 days.
           </li>
           <li>
             <strong>Google Workspace</strong> hosts our email, so it handles anything you send to us.
@@ -88,7 +100,8 @@ export default function Page() {
         <ul>
           <li>
             <strong>Delete your account</strong> any time from <A href="/account">your account page</A>. If you
-            can&apos;t sign in, email <Mail /> from your account&apos;s address and we&apos;ll delete it.
+            forgot your password, <A href="/forgot-password">reset it</A> first, or email <Mail /> from your
+            account&apos;s address and we&apos;ll delete it.
           </li>
           <li>
             <strong>Get a copy, or correct, your data</strong> by emailing <Mail />. We answer within 30 days.

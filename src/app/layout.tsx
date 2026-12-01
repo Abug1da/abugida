@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Hanken_Grotesk, Noto_Sans_Ethiopic, Noto_Serif_Ethiopic } from "next/font/google";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { VerifyEmailBanner } from "@/components/verify-email-banner";
+import { Suspense } from "react";
 import "./globals.css";
 
 // Font files. Which font plays which role is decided in globals.css (the --font-* lines).
@@ -22,6 +24,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="flex min-h-full flex-col">
         <SiteHeader />
+        <Suspense fallback={null}>
+          <VerifyEmailBanner />
+        </Suspense>
         {children}
         <SiteFooter />
       </body>

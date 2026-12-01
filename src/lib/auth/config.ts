@@ -2,16 +2,61 @@ import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
+import { createHash } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../../db/schema";
+import { type Email, sendEmail } from "../email/send";
+import { resetPassword, verifyEmail } from "../email/templates";
+
+const EMAILS_PER_HOUR = 3;
 
 // Pure factory with no server-only imports, so the Better Auth CLI can load it too.
 export function createAuth(db: PostgresJsDatabase<typeof schema>) {
+  // Better Auth rate-limits these endpoints per IP; this also caps each address, so nobody can
+  // flood one inbox (or burn the provider's daily quota) from many IPs. Runs in the background so
+  // the response time never hints at whether an account exists.
+  function sendLimited(userId: string, kind: "verify" | "reset", email: Email) {
+    const emailHash = createHash("sha256").update(email.to.trim().toLowerCase()).digest("hex");
+    void (async () => {
+      // Count and record under a per-address lock, so a burst of parallel requests can't all
+      // see "under the cap". The send happens after commit.
+      const allowed = await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${emailHash}))`);
+        const [{ sent }] = await tx.execute<{ sent: number }>(
+          sql`select count(*)::int as sent from email_send where email_hash = ${emailHash} and sent_at > now() - interval '1 hour'`,
+        );
+        if (sent >= EMAILS_PER_HOUR) return false;
+        await tx.insert(schema.emailSend).values({ emailHash, kind });
+        return true;
+      });
+      if (!allowed) return console.warn(`email: ${kind} for ${userId} skipped, hourly cap reached`);
+      await sendEmail(email);
+    })().catch((error) => console.error(`email: ${kind} for ${userId} failed`, error));
+  }
+
   return betterAuth({
     secret: process.env.BETTER_AUTH_SECRET,
     baseURL: process.env.BETTER_AUTH_URL,
     database: drizzleAdapter(db, { provider: "pg", schema }),
-    emailAndPassword: { enabled: true },
+    emailAndPassword: {
+      enabled: true,
+      // New learners get in right away; a banner asks them to confirm their address.
+      requireEmailVerification: false,
+      sendResetPassword: async ({ user, url }) => sendLimited(user.id, "reset", resetPassword(user.email, url)),
+      resetPasswordTokenExpiresIn: 60 * 60,
+      revokeSessionsOnPasswordReset: true,
+      // Following a reset link proves the inbox is theirs.
+      onPasswordReset: async ({ user }) => {
+        await db.update(schema.user).set({ emailVerified: true }).where(eq(schema.user.id, user.id));
+      },
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      autoSignInAfterVerification: true,
+      expiresIn: 24 * 60 * 60,
+      sendVerificationEmail: async ({ user, url }) => sendLimited(user.id, "verify", verifyEmail(user.email, url)),
+    },
     user: {
       additionalFields: {
         // "admin" can use /admin. Never settable from sign-up or the API (input: false); granted
@@ -30,8 +75,18 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
     },
     // Rate limiting only covers requests through /api/auth, so auth forms must call that endpoint
     // (authClient), not auth.api. Counters live in Postgres so they survive restarts and replicas.
-    // /delete-user checks a password, so it gets the same strict limit as sign-in.
-    rateLimit: { storage: "database", customRules: { "/delete-user": { window: 60, max: 3 } } },
+    // /delete-user checks a password, so it gets the same strict limit as sign-in. The three
+    // endpoints that send email get a few per 15 minutes per IP, to protect the provider's daily
+    // quota (sign-up sends a verification email).
+    rateLimit: {
+      storage: "database",
+      customRules: {
+        "/delete-user": { window: 60, max: 3 },
+        "/request-password-reset": { window: 15 * 60, max: 3 },
+        "/send-verification-email": { window: 15 * 60, max: 3 },
+        "/sign-up/email": { window: 15 * 60, max: 5 },
+      },
+    },
     // Railway's edge overwrites X-Real-IP with the client IP (from CF-Connecting-IP when Cloudflare
     // proxies in front). Re-check after the first deploy that it isn't a proxy address.
     advanced: { ipAddress: { ipAddressHeaders: ["x-real-ip"] } },

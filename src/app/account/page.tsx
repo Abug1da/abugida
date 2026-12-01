@@ -22,7 +22,7 @@ export default async function Page() {
           Your data
         </h2>
         <p className="leading-relaxed text-muted-foreground">
-          We keep your email address, your password (as a secure hash) and your lesson progress. The{" "}
+          We keep your email address, your password and your lesson progress. The{" "}
           <Link href="/privacy" className="text-primary underline underline-offset-4">
             privacy policy
           </Link>{" "}

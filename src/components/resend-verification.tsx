@@ -10,7 +10,7 @@ export function ResendVerification({ email }: { email: string }) {
   const [pending, startTransition] = useTransition();
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center justify-center gap-3">
       <span aria-live="polite" className="text-muted-foreground">
         {message}
       </span>

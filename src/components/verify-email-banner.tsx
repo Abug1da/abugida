@@ -16,10 +16,9 @@ export async function VerifyEmailBanner() {
 
   return (
     <aside aria-label="Confirm your email" className="border-b bg-muted">
-      <div className="mx-auto flex w-full max-w-page flex-wrap items-center justify-between gap-x-4 gap-y-2 px-gutter py-2 text-sm">
+      <div className="mx-auto flex w-full max-w-page flex-wrap items-center justify-center gap-x-4 gap-y-2 px-gutter py-2 text-center text-sm">
         <p>
-          Please confirm your email, {session.user.email}, so you can reset your password if you forget it. Check your
-          inbox for our link.
+          Please confirm your email, {session.user.email}, so you can reset your password if you forget it.
         </p>
         <ResendVerification email={session.user.email} />
       </div>

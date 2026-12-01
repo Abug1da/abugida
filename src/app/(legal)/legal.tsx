@@ -11,7 +11,7 @@ export const CONTACT = "support@theabugida.org";
 // registered, put its name here, drop the "isn't a registered organization yet" paragraph in /privacy, and
 // update LAST_UPDATED.
 export const OPERATOR = "the Abugida team";
-// TODO(Nathan): the governing-law state or country for the Terms.
+// Governing law for the Terms (confirmed by Nathan, Dec 2026). Revisit when the organization is registered.
 export const GOVERNING_LAW = "the State of Texas, USA";
 
 export function LegalPage({ title, children }: { title: string; children: ReactNode }) {

@@ -31,13 +31,20 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     const formData = new FormData(event.currentTarget);
     const email = String(formData.get("email") ?? "").trim();
     const password = String(formData.get("password") ?? "");
+    const acceptTerms = formData.get("agree") === "on";
 
     startTransition(async () => {
       setError(undefined);
       try {
         const { error } = signup
           ? // No name: we never need it (Better Auth requires the field, so it's stored empty).
-            await authClient.signUp.email({ name: "", email, password, callbackURL: "/email-confirmed" })
+            await authClient.signUp.email({
+              name: "",
+              email,
+              password,
+              callbackURL: "/email-confirmed",
+              fetchOptions: { body: { acceptTerms } },
+            })
           : await authClient.signIn.email({ email, password });
         if (error) {
           setError(error.message ?? "Something went wrong. Try again.");

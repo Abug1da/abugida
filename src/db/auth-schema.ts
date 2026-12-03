@@ -21,6 +21,7 @@ export const user = pgTable("user", {
     .$onUpdate(() => /* @__PURE__ */ new Date())
     .notNull(),
   role: text("role").default("learner"),
+  termsAcceptedAt: timestamp("terms_accepted_at"),
 });
 
 export const session = pgTable(

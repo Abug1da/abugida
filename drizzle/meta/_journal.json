@@ -29,6 +29,13 @@
       "when": 1796117610486,
       "tag": "0003_email_send",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796282760627,
+      "tag": "0004_terms_accepted_at",
+      "breakpoints": true
     }
   ]
 }

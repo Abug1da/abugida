@@ -8,6 +8,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../../db/schema";
 import { type Email, sendEmail } from "../email/send";
 import { resetPassword, verifyEmail } from "../email/templates";
+import { assertSignUpTermsAccepted, stampTermsAcceptedAt, TERMS_ACCEPTED_AT_FIELD } from "./consent";
 import { passwordPolicyPlugin } from "./password-policy";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "./password-rules";
 
@@ -69,6 +70,7 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         // "admin" can use /admin. Never settable from sign-up or the API (input: false); granted
         // only by `bun run admin:grant <email>`.
         role: { type: "string", required: false, defaultValue: "learner", input: false },
+        termsAcceptedAt: TERMS_ACCEPTED_AT_FIELD,
       },
       // Self-serve deletion from /account, confirmed with the password. Progress, results and
       // sessions go with the user through ON DELETE CASCADE; backups age out within 31 days.
@@ -104,7 +106,16 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         if (ctx.path === "/delete-user" && !(typeof ctx.body?.password === "string" && ctx.body.password)) {
           throw new APIError("BAD_REQUEST", { message: "Enter your password to delete your account." });
         }
+        // Server-side 13+ / Terms check so direct POST /api/auth/sign-up/email cannot bypass the form checkbox.
+        assertSignUpTermsAccepted(ctx.path, ctx.body);
       }),
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user, ctx) => stampTermsAcceptedAt(user, ctx?.path),
+        },
+      },
     },
     // nextCookies must stay last: it lets server actions set auth cookies.
     plugins: [passwordPolicyPlugin(), nextCookies()],

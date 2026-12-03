@@ -8,6 +8,8 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../../db/schema";
 import { type Email, sendEmail } from "../email/send";
 import { resetPassword, verifyEmail } from "../email/templates";
+import { passwordPolicyPlugin } from "./password-policy";
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "./password-rules";
 
 const EMAILS_PER_HOUR = 3;
 
@@ -41,8 +43,13 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
     database: drizzleAdapter(db, { provider: "pg", schema }),
     emailAndPassword: {
       enabled: true,
-      // New learners get in right away; a banner asks them to confirm their address.
+      minPasswordLength: MIN_PASSWORD_LENGTH,
+      maxPasswordLength: MAX_PASSWORD_LENGTH,
+      // Keep login open before verification (a banner nudges confirmation), but skip auto-sign-in
+      // on sign-up so Better Auth returns a timing-equalized synthetic 200 for existing emails
+      // instead of 422 USER_ALREADY_EXISTS. Clicking the verification link still auto-signs in.
       requireEmailVerification: false,
+      autoSignIn: false,
       sendResetPassword: async ({ user, url }) => sendLimited(user.id, "reset", resetPassword(user.email, url)),
       resetPasswordTokenExpiresIn: 60 * 60,
       revokeSessionsOnPasswordReset: true,
@@ -100,7 +107,7 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       }),
     },
     // nextCookies must stay last: it lets server actions set auth cookies.
-    plugins: [nextCookies()],
+    plugins: [passwordPolicyPlugin(), nextCookies()],
   });
 }
 

@@ -13,7 +13,7 @@ export async function sendEmail(email: Email): Promise<void> {
     // Locally, print the email so links can be clicked. On Railway a missing key is a
     // misconfiguration; never log the body there, since it holds a sign-in-grade token.
     if (process.env.RAILWAY_ENVIRONMENT_NAME) throw new Error("RESEND_API_KEY is not set");
-    console.info(`\n[email] to ${email.to}: ${email.subject}\n${email.text}\n`);
+    process.stdout.write(`\n[email] to ${email.to}: ${email.subject}\n${email.text}\n\n`);
     return;
   }
   const res = await fetch("https://api.resend.com/emails", {

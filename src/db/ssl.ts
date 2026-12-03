@@ -1,4 +1,4 @@
-export type DbSslOption = "prefer" | "require" | false | undefined;
+type DbSslOption = "prefer" | "require" | false | undefined;
 
 const IPV4_LOOPBACK = /^127(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { cache } from "react";
 import type { Db, Tx } from "@/db";
 import { getDb } from "@/db";
@@ -58,7 +58,7 @@ export async function loadCompleted(userId: string, db: Db | Tx = getDb()): Prom
   return new Set(rows.filter((r) => r.completedAt).map((r) => r.lessonId));
 }
 
-export type Viewer = { id: string; email: string; isAdmin: boolean };
+type Viewer = { id: string; email: string; isAdmin: boolean };
 
 export const getViewer = cache(async (): Promise<Viewer | null> => {
   const session = await getSession();
@@ -66,7 +66,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
   return { id: session.user.id, email: session.user.email, isAdmin: session.user.role === "admin" };
 });
 
-export type LessonAccess =
+type LessonAccess =
   | { ok: true; content: Content; lesson: Lesson; status: LessonStatus | "preview" }
   | { ok: false; reason: "missing" | "locked" };
 
@@ -81,12 +81,4 @@ export async function lessonAccess(viewer: Viewer, lessonId: string): Promise<Le
   if (status && status !== "locked") return { ok: true, content, lesson: found, status };
   if (viewer.isAdmin) return { ok: true, content, lesson: found, status: "preview" };
   return { ok: false, reason: found.status === "published" ? "locked" : "missing" };
-}
-
-export async function lessonResultFor(userId: string, lessonId: string) {
-  const [row] = await getDb()
-    .select()
-    .from(lessonResult)
-    .where(and(eq(lessonResult.userId, userId), eq(lessonResult.lessonId, lessonId)));
-  return row ?? null;
 }

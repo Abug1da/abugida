@@ -135,7 +135,7 @@ const PASSWORD_FIELDS_BY_PATH: Record<string, "password" | "newPassword"> = {
   "/change-password": "newPassword",
 };
 
-export type PasswordValidationResult =
+type PasswordValidationResult =
   | { ok: true }
   | {
       ok: false;
@@ -143,7 +143,7 @@ export type PasswordValidationResult =
       message: string;
     };
 
-export interface PasswordPolicyOptions {
+interface PasswordPolicyOptions {
   /** Override fetch for tests. Defaults to globalThis.fetch. */
   fetchImpl?: typeof fetch;
   /** Timeout for the HIBP k-anonymity range lookup. Defaults to 3000ms. */
@@ -188,7 +188,7 @@ export function parseHibpRangeCount(body: string, suffix: string): number {
  * uppercase hex chars of SHA-1 leave the server). Fails open (returns false) on network errors,
  * non-2xx responses, or timeouts so sign-ups and password resets don't break if HIBP is down.
  */
-export async function isBreachedPassword(password: string, options: PasswordPolicyOptions = {}): Promise<boolean> {
+async function isBreachedPassword(password: string, options: PasswordPolicyOptions = {}): Promise<boolean> {
   if (options.checkHibp === false) return false;
 
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;

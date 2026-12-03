@@ -1,24 +1,7 @@
 /*
- * PLACEHOLDER THEME
- *
- * A plain starting look, meant to be replaced by the designer. Every visual choice is made in
- * this file. Pages and components only use the token utilities (bg-background, text-primary,
- * font-fidel, max-w-page, ...) and never a literal color.
- *
- * Where to change things:
- *   1. Colors   The ":root" block (light) and the "prefers-color-scheme: dark" block under it.
- *               The names are shadcn's, so a theme from ui.shadcn.com/themes pastes straight in.
- *   2. Fonts    The "--font-*" lines in ":root". The font files are loaded in
- *               src/app/layout.tsx with next/font/google; swap a family there.
- *   3. Shape    "--radius", "--page-width", "--reading-width", "--page-gutter" and
- *               "--section-space" in ":root".
- *
- * Dark mode follows the visitor's system setting. To add a manual toggle later, bring back
- * shadcn's "@custom-variant dark (&:is(.dark *));" and move the dark values under ".dark".
- *
- * Palette idea: a netela, the white cotton shawl with one woven band of color. The field is
- * cotton white with roasted-coffee ink. Highland green is the one working color (buttons,
- * links). Ochre is a small highlight and never a surface.
+ * Placeholder theme (netela palette: cotton white, roasted-coffee ink, highland green, ochre highlight).
+ * Uses shadcn token names in :root and prefers-color-scheme: dark; fonts are loaded in src/app/layout.tsx.
+ * Token-only color usage and no bg-highlight surfaces are enforced by ESLint (eslint-plugin-abugida.mjs).
  */
 
 @import "tailwindcss";

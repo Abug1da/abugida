@@ -6,16 +6,9 @@ import { getDb } from "@/db";
 import { characterProgress, lessonResult, testSession } from "@/db/schema";
 import { lessonAccess, getViewer, loadContent, loadProgress } from "@/lib/fidel/data";
 import { nextPublishedLessonId } from "@/lib/fidel/content";
-import { createSession, finishSession, submit, type Session } from "@/lib/fidel/engine";
+import { createSession, finishSession, submit, type TestSessionState } from "@/lib/fidel/engine";
 import { romanizationsFor, toView, type AnswerResult, type QuestionView } from "@/lib/fidel/view";
 
-/* The graded Test. The server builds the questions and keeps the answer key in test_session;
-   the browser only ever gets display text and answers by option index. Each answer must be for
-   the question at the head of the queue (`step`), and finishing happens once, in a transaction
-   guarded by finished_at, so replays and double submits can't change a score. */
-
-// romanizations: what the Test showed at the start, kept even if someone edits them mid-Test.
-type TestState = { session: Session; step: number; romanizations: Record<string, string> };
 type Start = { ok: true; sessionId: string; question: QuestionView; remaining: number } | { ok: false; error: string };
 
 export async function startTest(lessonId: string): Promise<Start> {
@@ -27,7 +20,7 @@ export async function startTest(lessonId: string): Promise<Start> {
 
   const session = createSession(access.content, access.lesson, await loadProgress(viewer.id));
   const id = crypto.randomUUID();
-  const state: TestState = { session, step: 0, romanizations: romanizationsFor(session.queue, access.content) };
+  const state: TestSessionState = { session, step: 0, romanizations: romanizationsFor(session.queue, access.content) };
   await getDb().transaction(async (tx) => {
     // One open Test per learner: starting a new one abandons the old. The per-user lock makes two
     // tabs starting at once take turns instead of colliding on the one-open-Test index.
@@ -51,7 +44,7 @@ export async function answerTest(sessionId: string, step: number, optionIndex: n
       .where(and(eq(testSession.id, sessionId), eq(testSession.userId, viewer.id), isNull(testSession.finishedAt)))
       .for("update");
     if (!row) return { error: "This test has ended. Start it again from the lesson." };
-    const state = row.state as TestState;
+    const state = row.state;
     const question = state.session.queue[0];
     if (step !== state.step || !question) return { error: "That answer was already recorded." };
     if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= question.options.length)
@@ -63,7 +56,7 @@ export async function answerTest(sessionId: string, step: number, optionIndex: n
     if (session.queue.length) {
       await tx
         .update(testSession)
-        .set({ state: { ...state, session, step: state.step + 1 } satisfies TestState })
+        .set({ state: { ...state, session, step: state.step + 1 } satisfies TestSessionState })
         .where(eq(testSession.id, sessionId));
       return {
         correct,

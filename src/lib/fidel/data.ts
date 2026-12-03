@@ -5,7 +5,7 @@ import type { Db, Tx } from "@/db";
 import { getDb } from "@/db";
 import { character, characterProgress, contrastGroup, fidelFamily, lesson, lessonCharacter, lessonResult } from "@/db/schema";
 import { getSession } from "@/lib/auth/server";
-import type { Character, Content, Lesson } from "./content";
+import { toFidelOrder, type Character, type Content, type Lesson } from "./content";
 import { lessonStatuses, type LessonStatus, type Progress } from "./engine";
 
 /* Server-side reads for the Fidel course. Content is small (231 characters, a few lessons), so it
@@ -27,7 +27,7 @@ export async function loadContent(db: Db = getDb()): Promise<Content> {
       id: c.id,
       family: c.familyId,
       familyPosition: familyPosition.get(c.familyId) ?? 0,
-      order: c.order,
+      order: toFidelOrder(c.order),
       romanization: c.romanization,
       audioUrl: c.audioUrl,
       contrastFamilies: contrastFamilies.filter((f) => f !== c.familyId),

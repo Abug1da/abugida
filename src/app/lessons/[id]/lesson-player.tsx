@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { PASS_SCORE_PERCENT } from "@/lib/fidel/engine";
 import type { AnswerResult, QuestionView } from "@/lib/fidel/view";
 import { answerTest, startTest } from "./actions";
 import { LearnCards, type Card } from "./learn-cards";
@@ -73,7 +74,9 @@ export function LessonPlayer(props: {
             start={() => testRun(props.lessonId)}
             intro={
               <p className="max-w-reading text-muted-foreground">
-                {props.alreadyComplete ? "You've passed this lesson. Take the test again any time." : "Score 70% or more to unlock the next lesson."}{" "}
+                {props.alreadyComplete
+                  ? "You've passed this lesson. Take the test again any time."
+                  : `Score ${PASS_SCORE_PERCENT}% or more to unlock the next lesson.`}{" "}
                 Only your first answer to each question counts.
               </p>
             }

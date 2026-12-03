@@ -12,9 +12,10 @@ import {
   unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { user } from "./auth-schema";
+import type { TestSessionState } from "../lib/fidel/engine.ts";
+import { user } from "./auth-schema.ts";
 
-// Course content: seeded once by scripts/seed.ts, then edited in /admin. See docs/plans/fidel-v1.md.
+// Course content: seeded once by scripts/seed.ts, then edited in /admin.
 
 export const fidelFamily = pgTable("fidel_family", {
   id: text("id").primaryKey(), // the 1st-order fidel, e.g. ሀ
@@ -117,7 +118,7 @@ export const testSession = pgTable(
     lessonId: text("lesson_id")
       .notNull()
       .references(() => lesson.id),
-    state: jsonb("state").notNull(), // the engine's Session, including the answer key; never sent to the browser
+    state: jsonb("state").$type<TestSessionState>().notNull(), // server-only answer key; never sent to the browser
     createdAt: timestamp("created_at").defaultNow().notNull(),
     finishedAt: timestamp("finished_at"),
   },

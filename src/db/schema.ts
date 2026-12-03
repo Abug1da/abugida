@@ -1,3 +1,3 @@
-export * from "./auth-schema";
-export * from "./fidel-schema";
-export * from "./account-schema";
+export * from "./auth-schema.ts";
+export * from "./fidel-schema.ts";
+export * from "./account-schema.ts";

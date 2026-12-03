@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { PASS_SCORE_PERCENT } from "@/lib/fidel/engine";
 import type { AnswerResult, QuestionView } from "@/lib/fidel/view";
 
 export type QuizStart = {
@@ -66,7 +67,7 @@ export function Quiz(props: {
           <p className="text-muted-foreground">
             {state.passed
               ? `Passed.${state.nextLessonId ? " The next lesson is unlocked." : ""}`
-              : "Not quite 70% yet. Practice a little and try again."}
+              : `Not quite ${PASS_SCORE_PERCENT}% yet. Practice a little and try again.`}
           </p>
         )}
         <div className="flex flex-wrap gap-2">

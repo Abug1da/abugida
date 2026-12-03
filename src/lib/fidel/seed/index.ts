@@ -9,7 +9,7 @@ import { buildCharacters, characterAt, type Content, type Lesson, type SeedFamil
    batches, the 6th order held back to its own lesson). scripts/seed.ts writes it to the database
    once; after that the database is the source of truth and Daniel edits it in /admin. */
 
-export interface SeedLesson {
+interface SeedLesson {
   id: string
   title: string
   families: string[]

@@ -18,7 +18,7 @@ type State =
   | { kind: "asking"; run: QuizStart; question: QuestionView; remaining: number; picked?: number; result?: AnswerResult; busy?: boolean }
   | { kind: "done"; score: number; passed: boolean; graded: boolean; nextLessonId: string | null };
 
-export type QuizDone = { passed: boolean; nextLessonId: string | null };
+type QuizDone = { passed: boolean; nextLessonId: string | null };
 
 /** Shared by Practice (answers checked in the browser) and the Test (answers checked by the server). */
 export function Quiz(props: {
@@ -114,7 +114,9 @@ export function Quiz(props: {
               key={i}
               variant="outline"
               disabled={!!s.busy || !!s.result}
-              onClick={() => choose(i)}
+              onClick={() => {
+                void choose(i);
+              }}
               lang={s.question.optionsAreFidel ? "am" : undefined}
               className={cn(
                 "h-16 text-2xl",

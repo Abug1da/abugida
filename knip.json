@@ -1,0 +1,10 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    ".railway/railway.ts",
+    "better-auth.config.ts",
+    "scripts/rewrite-audio-urls.ts",
+    "src/components/ui/*.tsx"
+  ],
+  "ignoreDependencies": ["@tailwindcss/turbopack"]
+}

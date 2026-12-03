@@ -14,7 +14,7 @@ export interface AdminGrantStore {
   ): Promise<{ email: string } | undefined>;
 }
 
-export type AdminGrantResult =
+type AdminGrantResult =
   | { ok: true; email: string; role: AdminGrantRole; message: string }
   | { ok: false; reason: "not_found" | "unverified"; message: string };
 

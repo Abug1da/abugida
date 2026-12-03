@@ -34,13 +34,13 @@ export interface ProgressRecord {
 export type Progress = Record<string, ProgressRecord> // by character ID
 export type LessonStatus = 'locked' | 'available' | 'complete'
 
-export const REVIEW_COUNT = 5
-export const MASTERY_STREAK = 2 // only used to pick review items
-export const PASS_SCORE = 0.7
+const REVIEW_COUNT = 5
+const MASTERY_STREAK = 2 // only used to pick review items
+const PASS_SCORE = 0.7
 
 const TYPES: QuestionType[] = ['recognize', 'produce', 'contrast']
 
-export const isMastered = (r?: ProgressRecord) => (r?.streak ?? 0) >= MASTERY_STREAK
+const isMastered = (r?: ProgressRecord) => (r?.streak ?? 0) >= MASTERY_STREAK
 
 function shuffle<T>(items: T[], rand: () => number): T[] {
   const a = [...items]

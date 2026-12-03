@@ -67,11 +67,9 @@ export default function Page() {
             <strong>Railway</strong> hosts the website and its database, in the United States.
           </li>
           <li>
-            <strong>Cloudflare</strong> runs our domain&apos;s DNS and stores our database backups (encrypted at rest).
-          </li>
-          <li>
-            <strong>Cloudinary</strong> serves lesson audio. When you press Listen, your browser fetches the sound from
-            Cloudinary, which sees your IP address.
+            <strong>Cloudflare</strong> runs our domain&apos;s DNS, serves the lesson audio (when you press Listen, your
+            browser fetches the sound from Cloudflare, which sees your IP address), and stores our database backups
+            (encrypted at rest).
           </li>
           <li>
             <strong>Resend</strong> sends our account emails (confirming your address and resetting your password), so

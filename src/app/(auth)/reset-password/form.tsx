@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-rules";
 
 export function ResetPasswordForm({ token }: { token: string }) {
   const router = useRouter();
@@ -52,7 +53,9 @@ export function ResetPasswordForm({ token }: { token: string }) {
         <CardTitle>
           <h1 className="text-xl font-semibold">Choose a new password</h1>
         </CardTitle>
-        <CardDescription>{done ? "Your password is changed." : "At least 8 characters."}</CardDescription>
+        <CardDescription>
+          {done ? "Your password is changed." : `At least ${MIN_PASSWORD_LENGTH} characters.`}
+        </CardDescription>
       </CardHeader>
       <CardContent>
         {done ? (
@@ -73,7 +76,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
                 name="password"
                 type="password"
                 autoComplete="new-password"
-                minLength={8}
+                minLength={MIN_PASSWORD_LENGTH}
                 required
                 aria-invalid={!!error}
                 aria-describedby={error ? "reset-error" : undefined}

@@ -2,19 +2,27 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState, useTransition } from "react";
+import { type FormEvent, useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-rules";
 
 // Goes through /api/auth (not a server action) so Better Auth's rate limiting applies.
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const signup = mode === "signup";
   const router = useRouter();
+  const [submittedEmail, setSubmittedEmail] = useState<string>();
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
+  const doneRef = useRef<HTMLParagraphElement>(null);
+
+  // The form unmounts once submitted on sign-up; move focus to the confirmation so it isn't lost.
+  useEffect(() => {
+    if (submittedEmail) doneRef.current?.focus();
+  }, [submittedEmail]);
 
   // onSubmit rather than <form action>: React resets the form after an action, which would wipe
   // what the learner typed whenever login fails.
@@ -39,9 +47,37 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         setError("Couldn't reach the server. Check your connection and try again.");
         return;
       }
+      if (signup) {
+        setSubmittedEmail(email);
+        return;
+      }
       router.push("/lessons");
       router.refresh();
     });
+  }
+
+  if (submittedEmail) {
+    return (
+      <Card className="w-full max-w-sm [--card-spacing:--spacing(6)]">
+        <CardHeader>
+          <CardTitle>
+            <h1 className="text-xl font-semibold">Create your account</h1>
+          </CardTitle>
+          <CardDescription>Check your email.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-col gap-4 text-sm">
+            <p ref={doneRef} tabIndex={-1} role="status" className="outline-none">
+              If {submittedEmail} can be registered, we&apos;ve sent a confirmation link to your inbox. Check your spam
+              folder if it doesn&apos;t arrive in a few minutes, or log in with your email and password.
+            </p>
+            <Link href="/login" className="font-medium text-primary underline underline-offset-4">
+              Log in
+            </Link>
+          </div>
+        </CardContent>
+      </Card>
+    );
   }
 
   return (
@@ -76,13 +112,15 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               name="password"
               type="password"
               autoComplete={signup ? "new-password" : "current-password"}
-              minLength={8}
+              minLength={signup ? MIN_PASSWORD_LENGTH : undefined}
               required
               aria-invalid={!!error}
               aria-describedby={error ? "auth-error" : undefined}
               className="h-10"
             />
-            {!signup && (
+            {signup ? (
+              <p className="text-xs text-muted-foreground">At least {MIN_PASSWORD_LENGTH} characters.</p>
+            ) : (
               <Link href="/forgot-password" className="justify-self-end text-sm text-primary underline underline-offset-4">
                 Forgot your password?
               </Link>

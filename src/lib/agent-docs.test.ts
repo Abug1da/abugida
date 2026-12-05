@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -35,15 +36,14 @@ const FORBIDDEN_PATTERNS: Array<{ label: string; test: (relPath: string) => bool
   },
 ];
 
-function listRepoFiles(): string[] {
-  const out = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], {
-    cwd: REPO_ROOT,
+function listRepoFiles(repoRoot = REPO_ROOT): string[] {
+  const out = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+    cwd: repoRoot,
     encoding: "utf8",
   });
   return out
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && fs.existsSync(path.join(REPO_ROOT, line)));
+    .split("\0")
+    .filter((filePath) => filePath.length > 0 && fs.existsSync(path.join(repoRoot, filePath)));
 }
 
 function lineCount(text: string): number {
@@ -156,5 +156,46 @@ test("agent-docs guard: pattern matcher flags agent instruction files and ignore
 
   for (const allowed of ["README.md", "AGENTS.md", "docs/plans/fidel-v1.md", ".github/pull_request_template.md"]) {
     assert.equal(isForbidden(allowed), false, `expected ${allowed} not to be flagged as forbidden`);
+  }
+});
+
+test("agent-docs guard: listRepoFiles preserves non-ASCII and whitespace paths with NUL-delimited git output", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "abugida-agent-docs-"));
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: tmpDir });
+    execFileSync("git", ["config", "core.quotepath", "true"], { cwd: tmpDir });
+
+    const nonAsciiDoc = "docs/ፊደል.md";
+    const nonAsciiForbidden = "src/ፊደል/AGENTS.md";
+    const spacedDoc = "docs/ leading-space.md";
+    const ordinaryDoc = "docs/notes.md";
+
+    for (const rel of [nonAsciiDoc, nonAsciiForbidden, spacedDoc, ordinaryDoc]) {
+      const fullPath = path.join(tmpDir, rel);
+      fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+      fs.writeFileSync(fullPath, "# test\n", "utf8");
+    }
+
+    // Track two of them so both --cached and --others paths are exercised.
+    execFileSync("git", ["add", nonAsciiDoc, ordinaryDoc], { cwd: tmpDir });
+
+    const files = listRepoFiles(tmpDir);
+    assert.ok(files.includes(nonAsciiDoc), `expected ${nonAsciiDoc} in ${JSON.stringify(files)}`);
+    assert.ok(files.includes(nonAsciiForbidden), `expected ${nonAsciiForbidden} in ${JSON.stringify(files)}`);
+    assert.ok(files.includes(spacedDoc), `expected ${spacedDoc} in ${JSON.stringify(files)}`);
+    assert.ok(files.includes(ordinaryDoc), `expected ${ordinaryDoc} in ${JSON.stringify(files)}`);
+
+    assert.equal(
+      FORBIDDEN_PATTERNS.some((rule) => rule.test(nonAsciiForbidden)),
+      true,
+      `expected ${nonAsciiForbidden} to be flagged as forbidden`,
+    );
+    assert.equal(
+      FORBIDDEN_PATTERNS.some((rule) => rule.test(nonAsciiDoc)),
+      false,
+      `expected ${nonAsciiDoc} not to be flagged as forbidden`,
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

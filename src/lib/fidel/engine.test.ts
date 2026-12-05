@@ -33,6 +33,10 @@ test('seed: 231 characters, BGN/PCGN romanization, each taught once, 6th order h
   assert.equal(rom('ቀጠ'), 'k’e t’e')
   assert.deepEqual(ch['ሑ'].contrastFamilies.sort(), ['ሀ', 'ኀ', 'ኸ'].sort())
   assert.deepEqual(validateCourse(content), [])
+  for (const c of Object.values(ch)) {
+    assert.match(c.audioUrl ?? '', /^https:\/\/media\.theabugida\.org\/audio\/[^/]+\.mp3$/, `${c.id} missing R2 audio URL`)
+  }
+  assert.equal(ch['ብ'].audioUrl, 'https://media.theabugida.org/audio/b_nrxo1o.mp3')
 })
 
 test('validateCourse: catches course-wide problems', () => {

@@ -8,7 +8,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "font-src 'self'",
-  "media-src 'self' https://media.theabugida.org https://res.cloudinary.com",
+  "media-src 'self' https://media.theabugida.org",
   "connect-src 'self'",
   "frame-src 'none'",
   "object-src 'none'",

@@ -1,19 +1,11 @@
-const TAILWIND_COLOR_PREFIXES =
-  "(?:bg|text|border(?:-[trblxyse])?|ring(?:-offset)?|outline|fill|stroke|from|via|to|accent|caret|decoration|divide|placeholder|shadow)";
+// Matches Tailwind default palette utilities (e.g. bg-red-500, text-slate-600/80, text-white, bg-black)
+// and arbitrary literal color utilities (e.g. bg-[#fff], bg-[#0088cc]/50, text-[oklch(...)], border-[rgb(...)]/[0.5]).
+// Variant prefixes are stripped in a single O(n) bracket-aware pass before testing this regex.
+const LITERAL_COLOR_UTILITY_RE =
+  /^(?:bg|text|border(?:-[trblxyse])?|ring(?:-offset)?|outline|fill|stroke|from|via|to|accent|caret|decoration|divide|placeholder|shadow)-(?:(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)(?:-\d{2,3})?|(?:black|white)|\[(?:#[0-9a-fA-F]{3,8}|(?:rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\([^\]]+\))\])(?:\/\d{1,3}|\/\[[^\]]+\])?$/;
 
-const TAILWIND_PALETTE_NAMES =
-  "(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)";
-
-const TAILWIND_OPACITY_SUFFIX = "(?:/\\d{1,3}|/\\[[^\\]]+\\])?";
-
-// Matches Tailwind default palette classes (e.g. bg-red-500, hover:text-slate-600/80, text-white, bg-black)
-// and arbitrary literal color classes (e.g. bg-[#fff], bg-[#0088cc]/50, text-[oklch(...)], border-[rgb(...)]/[0.5]).
-const LITERAL_COLOR_CLASS_RE = new RegExp(
-  `^(?:[a-z0-9\\-[\\]()/:]+:)*${TAILWIND_COLOR_PREFIXES}-(?:${TAILWIND_PALETTE_NAMES}(?:-\\d{2,3})?|(?:black|white)|\\[(?:#[0-9a-fA-F]{3,8}|(?:rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\\([^\\]]+\\))\\])${TAILWIND_OPACITY_SUFFIX}$`,
-);
-
-// Matches bg-highlight (with optional variant prefix or opacity modifier).
-const HIGHLIGHT_SURFACE_CLASS_RE = /^(?:[a-z0-9\-[\]()/:]+:)*bg-highlight(?:\/\d{1,3}|\/\[[^\]]+\])?$/;
+// Matches bg-highlight (with optional opacity modifier) after variant prefixes are stripped.
+const HIGHLIGHT_SURFACE_UTILITY_RE = /^bg-highlight(?:\/\d{1,3}|\/\[[^\]]+\])?$/;
 
 // Matches raw CSS color literals inside JSX style={{ ... }} objects.
 const CSS_COLOR_LITERAL_RE = /(?:#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|oklab)\s*\()/;
@@ -33,6 +25,41 @@ function unwrapExpression(node) {
     current = current.expression;
   }
   return current;
+}
+
+// Splits a Tailwind class token at top-level colons in a single O(n) pass, keeping colons
+// inside [...] and (...) and honoring backslash escapes, then returns the final utility.
+function extractUtilityFromClassToken(token) {
+  let squareDepth = 0;
+  let parenDepth = 0;
+  let escaped = false;
+  let lastColon = -1;
+
+  for (let i = 0; i < token.length; i++) {
+    const ch = token[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (ch === "[") {
+      squareDepth++;
+    } else if (ch === "]" && squareDepth > 0) {
+      squareDepth--;
+    } else if (ch === "(") {
+      parenDepth++;
+    } else if (ch === ")" && parenDepth > 0) {
+      parenDepth--;
+    } else if (ch === ":" && squareDepth === 0 && parenDepth === 0) {
+      lastColon = i;
+    }
+  }
+
+  const utility = lastColon === -1 ? token : token.slice(lastColon + 1);
+  return utility.replace(/^!|!$/g, "");
 }
 
 function extractStaticStrings(rawNode, { objectKeysAsClasses = false } = {}) {
@@ -99,8 +126,7 @@ function extractStaticStrings(rawNode, { objectKeysAsClasses = false } = {}) {
 function findMatchingClassTokens(str, pattern) {
   return str
     .split(/\s+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length > 0 && pattern.test(t));
+    .filter((token) => token.length > 0 && pattern.test(extractUtilityFromClassToken(token)));
 }
 
 /** @returns {import("eslint").Rule.RuleModule} */
@@ -159,7 +185,7 @@ const noLiteralColors = createClassTokenRule({
   messageId: "noLiteralColor",
   message:
     'Avoid literal color "{{token}}". Use semantic theme tokens from src/app/globals.css (e.g. bg-background, text-primary, text-destructive).',
-  pattern: LITERAL_COLOR_CLASS_RE,
+  pattern: LITERAL_COLOR_UTILITY_RE,
   checkStyleLiteral: true,
 });
 
@@ -167,9 +193,19 @@ const noHighlightSurface = createClassTokenRule({
   messageId: "noHighlightSurface",
   message:
     'Avoid highlight surface "{{token}}". --highlight is a small decorative highlight, never a surface.',
-  pattern: HIGHLIGHT_SURFACE_CLASS_RE,
+  pattern: HIGHLIGHT_SURFACE_UTILITY_RE,
   checkStyleLiteral: false,
 });
+
+function findVariableInScope(sourceCode, identifierNode) {
+  let scope = sourceCode.getScope(identifierNode);
+  while (scope) {
+    const found = scope.set.get(identifierNode.name);
+    if (found) return found;
+    scope = scope.upper;
+  }
+  return null;
+}
 
 /** @type {import("eslint").Rule.RuleModule} */
 const noDirectRoleMutation = {
@@ -186,16 +222,7 @@ const noDirectRoleMutation = {
     const sourceCode = context.sourceCode;
 
     function resolveLocalInitializers(identifierNode) {
-      let scope = sourceCode.getScope(identifierNode);
-      let variable = null;
-      while (scope) {
-        const found = scope.set.get(identifierNode.name);
-        if (found) {
-          variable = found;
-          break;
-        }
-        scope = scope.upper;
-      }
+      const variable = findVariableInScope(sourceCode, identifierNode);
       if (!variable) return [];
 
       const expressions = [];
@@ -240,15 +267,45 @@ const noDirectRoleMutation = {
       }
     }
 
+    function inspectConflictUpdateConfig(arg, seen = new Set()) {
+      const node = unwrapExpression(arg);
+      if (!node || seen.has(node)) return;
+      seen.add(node);
+
+      if (node.type === "ObjectExpression") {
+        for (const prop of node.properties) {
+          if (prop.type === "SpreadElement") {
+            inspectConflictUpdateConfig(prop.argument, seen);
+          } else if (getPropertyKeyName(prop) === "set") {
+            inspectArg(prop.value);
+          }
+        }
+      } else if (node.type === "ConditionalExpression") {
+        inspectConflictUpdateConfig(node.consequent, seen);
+        inspectConflictUpdateConfig(node.alternate, seen);
+      } else if (node.type === "LogicalExpression") {
+        inspectConflictUpdateConfig(node.left, seen);
+        inspectConflictUpdateConfig(node.right, seen);
+      } else if (node.type === "Identifier") {
+        for (const init of resolveLocalInitializers(node)) {
+          inspectConflictUpdateConfig(init, seen);
+        }
+      }
+    }
+
     return {
       CallExpression(node) {
         if (
           node.callee.type === "MemberExpression" &&
           !node.callee.computed &&
-          node.callee.property.type === "Identifier" &&
-          (node.callee.property.name === "set" || node.callee.property.name === "values")
+          node.callee.property.type === "Identifier"
         ) {
-          inspectArg(node.arguments[0]);
+          const methodName = node.callee.property.name;
+          if (methodName === "set" || methodName === "values") {
+            inspectArg(node.arguments[0]);
+          } else if (methodName === "onConflictDoUpdate") {
+            inspectConflictUpdateConfig(node.arguments[0]);
+          }
         }
       },
     };
@@ -264,6 +321,28 @@ const ACCESS_ABORT_NAMES = new Set([
   "notFound",
   "forbidden",
   "unauthorized",
+]);
+const ALLOWED_PREAMBLE_CALL_NAMES = new Set([
+  "getSession",
+  "getViewer",
+  "getCurrentUser",
+  "getUser",
+  "auth",
+  "headers",
+  "cookies",
+  "Boolean",
+]);
+const HTTP_METHOD_NAMES = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
+const NEXT_ROUTE_CONFIG_EXPORTS = new Set([
+  "metadata",
+  "viewport",
+  "dynamic",
+  "dynamicParams",
+  "revalidate",
+  "fetchCache",
+  "runtime",
+  "preferredRegion",
+  "maxDuration",
 ]);
 
 function isFunctionNode(node) {
@@ -283,6 +362,14 @@ function unwrapChain(node) {
   return current;
 }
 
+function unwrapAwaitAndChain(node) {
+  let current = unwrapExpression(node);
+  while (current && (current.type === "AwaitExpression" || current.type === "ChainExpression")) {
+    current = unwrapExpression(current.type === "AwaitExpression" ? current.argument : current.expression);
+  }
+  return current;
+}
+
 function getCalleeName(rawCallee) {
   const callee = unwrapChain(rawCallee);
   if (!callee) return null;
@@ -294,16 +381,12 @@ function getCalleeName(rawCallee) {
 }
 
 function isAdminGuardCall(node) {
-  const expr = unwrapChain(node);
+  const expr = unwrapAwaitAndChain(node);
   return Boolean(expr && expr.type === "CallExpression" && ADMIN_GUARD_NAMES.has(getCalleeName(expr.callee)));
 }
 
 function isAbortCall(node) {
-  let expr = unwrapExpression(node);
-  while (expr && expr.type === "AwaitExpression") {
-    expr = unwrapExpression(expr.argument);
-  }
-  expr = unwrapChain(expr);
+  const expr = unwrapAwaitAndChain(node);
   return Boolean(expr && expr.type === "CallExpression" && ACCESS_ABORT_NAMES.has(getCalleeName(expr.callee)));
 }
 
@@ -323,33 +406,82 @@ function isAdminString(node) {
   return Boolean(expr && expr.type === "Literal" && expr.value === "admin");
 }
 
-function isAdminPredicate(rawNode, adminVarNames) {
+function isNullishLiteral(node) {
+  const expr = unwrapExpression(node);
+  if (!expr) return false;
+  if (expr.type === "Literal" && expr.value === null) return true;
+  return expr.type === "Identifier" && expr.name === "undefined";
+}
+
+/**
+ * Classifies an expression's admin authorization polarity:
+ * - "requires-admin": expr === true implies caller is an admin (every non-admin evaluates to false).
+ * - "denies-non-admin": every non-admin evaluates to true (taking the true branch denies every non-admin).
+ * - null: does not reliably separate admins from all non-admins.
+ */
+function evaluateAdminCondition(rawNode, adminVarPolarities) {
   const node = unwrapChain(rawNode);
-  if (!node) return false;
+  if (!node) return null;
+
   if (
     node.type === "MemberExpression" &&
     !node.computed &&
     node.property.type === "Identifier" &&
     node.property.name === "isAdmin"
   ) {
-    return true;
+    return "requires-admin";
   }
+
   if (
     node.type === "BinaryExpression" &&
     (node.operator === "===" || node.operator === "!==") &&
     ((isRoleMember(node.left) && isAdminString(node.right)) ||
       (isAdminString(node.left) && isRoleMember(node.right)))
   ) {
-    return true;
+    return node.operator === "===" ? "requires-admin" : "denies-non-admin";
   }
+
   if (node.type === "UnaryExpression" && node.operator === "!") {
-    return isAdminPredicate(node.argument, adminVarNames);
+    const inner = evaluateAdminCondition(node.argument, adminVarPolarities);
+    if (inner === "requires-admin") return "denies-non-admin";
+    if (inner === "denies-non-admin") return "requires-admin";
+    return null;
   }
+
   if (node.type === "LogicalExpression" && (node.operator === "&&" || node.operator === "||")) {
-    return isAdminPredicate(node.left, adminVarNames) || isAdminPredicate(node.right, adminVarNames);
+    const left = evaluateAdminCondition(node.left, adminVarPolarities);
+    const right = evaluateAdminCondition(node.right, adminVarPolarities);
+    if (node.operator === "&&") {
+      if (left === "requires-admin" || right === "requires-admin") return "requires-admin";
+      if (left === "denies-non-admin" && right === "denies-non-admin") return "denies-non-admin";
+      return null;
+    }
+    if (left === "denies-non-admin" || right === "denies-non-admin") return "denies-non-admin";
+    if (left === "requires-admin" && right === "requires-admin") return "requires-admin";
+    return null;
   }
+
   if (node.type === "Identifier") {
-    return adminVarNames.has(node.name);
+    return adminVarPolarities.get(node.name) ?? null;
+  }
+
+  if (
+    node.type === "CallExpression" &&
+    node.callee.type === "Identifier" &&
+    node.callee.name === "Boolean" &&
+    node.arguments.length === 1
+  ) {
+    return evaluateAdminCondition(node.arguments[0], adminVarPolarities);
+  }
+
+  return null;
+}
+
+function isDenialResponseTest(rawNode, denialResponseVars) {
+  const node = unwrapChain(rawNode);
+  if (!node) return false;
+  if (node.type === "Identifier") {
+    return denialResponseVars.has(node.name);
   }
   if (
     node.type === "CallExpression" &&
@@ -357,23 +489,29 @@ function isAdminPredicate(rawNode, adminVarNames) {
     node.callee.name === "Boolean" &&
     node.arguments.length === 1
   ) {
-    return isAdminPredicate(node.arguments[0], adminVarNames);
+    return isDenialResponseTest(node.arguments[0], denialResponseVars);
+  }
+  if (
+    node.type === "BinaryExpression" &&
+    (node.operator === "!==" || node.operator === "!=") &&
+    ((isDenialResponseTest(node.left, denialResponseVars) && isNullishLiteral(node.right)) ||
+      (isNullishLiteral(node.left) && isDenialResponseTest(node.right, denialResponseVars)))
+  ) {
+    return true;
+  }
+  if (node.type === "LogicalExpression" && node.operator === "||") {
+    return (
+      isDenialResponseTest(node.left, denialResponseVars) ||
+      isDenialResponseTest(node.right, denialResponseVars)
+    );
   }
   return false;
 }
 
-function statementTerminatesOrAborts(stmt) {
-  if (!stmt) return false;
-  if (stmt.type === "ReturnStatement" || stmt.type === "ThrowStatement") return true;
-  if (stmt.type === "ExpressionStatement") return isAbortCall(stmt.expression);
-  if (stmt.type === "BlockStatement") return stmt.body.some(statementTerminatesOrAborts);
-  if (stmt.type === "IfStatement") {
-    return (
-      statementTerminatesOrAborts(stmt.consequent) &&
-      Boolean(stmt.alternate && statementTerminatesOrAborts(stmt.alternate))
-    );
-  }
-  return false;
+function combineBothBranchGuards(left, right) {
+  if (left === "none" || right === "none") return "none";
+  if (left === "aborts" && right === "aborts") return "aborts";
+  return "returns";
 }
 
 /** @type {import("eslint").Rule.RuleModule} */
@@ -389,104 +527,247 @@ const requireAdminGuard = {
     },
   },
   create(context) {
-    const visitorKeys = context.sourceCode.visitorKeys;
+    const sourceCode = context.sourceCode;
+    const visitorKeys = sourceCode.visitorKeys;
 
-    function hasAccessControllingAdminCheck(fnNode, outerFunctions, visited) {
-      if (!fnNode || !fnNode.body) return false;
+    function resolveLexicalFunction(identifierNode, seenVars = new Set()) {
+      const variable = findVariableInScope(sourceCode, identifierNode);
+      if (!variable || seenVars.has(variable) || variable.defs.length === 0) return null;
+      seenVars.add(variable);
 
-      const localFunctions = new Map(outerFunctions);
-      if (fnNode.body.type === "BlockStatement") {
-        for (const stmt of fnNode.body.body) {
-          if (stmt.type === "FunctionDeclaration" && stmt.id) {
-            localFunctions.set(stmt.id.name, stmt);
-          } else if (stmt.type === "VariableDeclaration") {
-            for (const decl of stmt.declarations) {
-              if (decl.id.type === "Identifier" && decl.init) {
-                const init = unwrapExpression(decl.init);
-                if (isFunctionNode(init)) localFunctions.set(decl.id.name, init);
-              }
-            }
-          }
+      const def = variable.defs[0];
+      if (def.type === "FunctionName" && isFunctionNode(def.node)) {
+        return def.node;
+      }
+      if (def.type === "Variable" && def.node.type === "VariableDeclarator" && def.node.init) {
+        const hasReassignment = variable.references.some(
+          (ref) => ref.isWrite() && ref.identifier !== def.node.id,
+        );
+        if (hasReassignment) return null;
+        const init = unwrapExpression(def.node.init);
+        if (isFunctionNode(init)) return init;
+        if (init && init.type === "Identifier") {
+          return resolveLexicalFunction(init, seenVars);
         }
       }
+      return null;
+    }
 
-      const adminVarNames = new Set();
-
-      if (fnNode.type === "ArrowFunctionExpression" && fnNode.body.type !== "BlockStatement") {
-        const bodyExpr = unwrapExpression(fnNode.body);
-        if (bodyExpr && bodyExpr.type === "ConditionalExpression" && isAdminPredicate(bodyExpr.test, adminVarNames)) {
-          return true;
+    function analyzeCallGuard(rawExpr, visited) {
+      const expr = unwrapAwaitAndChain(rawExpr);
+      if (!expr || expr.type !== "CallExpression") return "none";
+      if (isAdminGuardCall(expr)) return "aborts";
+      const callee = unwrapChain(expr.callee);
+      if (callee && callee.type === "Identifier") {
+        const helperFn = resolveLexicalFunction(callee);
+        if (helperFn && !visited.has(helperFn)) {
+          const nextVisited = new Set(visited);
+          nextVisited.add(helperFn);
+          return analyzeFunctionAdminGuard(helperFn, nextVisited);
         }
       }
+      return "none";
+    }
 
-      function walk(node) {
-        if (!node || typeof node !== "object") return false;
-        if (isFunctionNode(node) && node !== fnNode) return false;
-
-        if (
-          node.type === "VariableDeclarator" &&
-          node.id.type === "Identifier" &&
-          node.init &&
-          isAdminPredicate(node.init, adminVarNames)
-        ) {
-          adminVarNames.add(node.id.name);
-        }
-
-        if (node.type === "CallExpression") {
-          if (isAdminGuardCall(node)) return true;
-          if (node.callee.type === "Identifier") {
-            const helperFn = localFunctions.get(node.callee.name);
-            if (helperFn && !visited.has(helperFn)) {
-              const nextVisited = new Set(visited);
-              nextVisited.add(helperFn);
-              if (hasAccessControllingAdminCheck(helperFn, outerFunctions, nextVisited)) return true;
-            }
-          }
-        }
-
-        if (
-          node.type === "IfStatement" &&
-          isAdminPredicate(node.test, adminVarNames) &&
-          (statementTerminatesOrAborts(node.consequent) || statementTerminatesOrAborts(node.alternate))
-        ) {
-          return true;
-        }
-
-        if (node.type === "ReturnStatement" && node.argument) {
-          const arg = unwrapExpression(node.argument);
-          if (arg && arg.type === "ConditionalExpression" && isAdminPredicate(arg.test, adminVarNames)) {
-            return true;
-          }
-        }
-
-        if (node.type === "ExpressionStatement") {
-          const expr = unwrapExpression(node.expression);
-          if (
-            expr &&
-            expr.type === "LogicalExpression" &&
-            (expr.operator === "||" || expr.operator === "&&") &&
-            isAdminPredicate(expr.left, adminVarNames) &&
-            isAbortCall(expr.right)
-          ) {
-            return true;
-          }
-        }
-
-        const keys = visitorKeys[node.type] ?? [];
-        for (const key of keys) {
-          const child = node[key];
-          if (Array.isArray(child)) {
-            for (const item of child) {
-              if (item && typeof item.type === "string" && walk(item)) return true;
-            }
-          } else if (child && typeof child.type === "string") {
-            if (walk(child)) return true;
-          }
-        }
+    function isBenignPreambleExpression(rawNode) {
+      const node = unwrapExpression(rawNode);
+      if (!node || typeof node !== "object") return true;
+      if (isFunctionNode(node)) return true;
+      if (
+        node.type === "AssignmentExpression" ||
+        node.type === "UpdateExpression" ||
+        node.type === "NewExpression"
+      ) {
         return false;
       }
+      if (node.type === "CallExpression") {
+        const name = getCalleeName(node.callee);
+        if (!name || !ALLOWED_PREAMBLE_CALL_NAMES.has(name)) return false;
+        return node.arguments.every((arg) => isBenignPreambleExpression(arg));
+      }
+      const keys = visitorKeys[node.type] ?? [];
+      for (const key of keys) {
+        const child = node[key];
+        if (Array.isArray(child)) {
+          for (const item of child) {
+            if (item && typeof item.type === "string" && !isBenignPreambleExpression(item)) {
+              return false;
+            }
+          }
+        } else if (child && typeof child.type === "string") {
+          if (!isBenignPreambleExpression(child)) return false;
+        }
+      }
+      return true;
+    }
 
-      return walk(fnNode.body);
+    function statementExitKind(stmt, visited) {
+      if (!stmt) return "none";
+      if (stmt.type === "ThrowStatement") return "aborts";
+      if (stmt.type === "ReturnStatement") return "returns";
+      if (stmt.type === "ExpressionStatement") {
+        if (isAbortCall(stmt.expression)) return "aborts";
+        if (analyzeCallGuard(stmt.expression, visited) === "aborts") return "aborts";
+        return "none";
+      }
+      if (stmt.type === "BlockStatement") {
+        for (const inner of stmt.body) {
+          const kind = statementExitKind(inner, visited);
+          if (kind !== "none") return kind;
+        }
+        return "none";
+      }
+      if (stmt.type === "IfStatement") {
+        return combineBothBranchGuards(
+          statementExitKind(stmt.consequent, visited),
+          statementExitKind(stmt.alternate, visited),
+        );
+      }
+      return "none";
+    }
+
+    function analyzeStatements(statements, adminVarPolarities, denialResponseVars, visited) {
+      for (const stmt of statements) {
+        if (!stmt || stmt.type === "EmptyStatement" || stmt.type === "FunctionDeclaration") {
+          continue;
+        }
+
+        if (stmt.type === "VariableDeclaration") {
+          for (const decl of stmt.declarations) {
+            if (!decl.init) continue;
+            const callGuard = analyzeCallGuard(decl.init, visited);
+            if (callGuard === "aborts") return "aborts";
+            if (callGuard === "returns") {
+              if (decl.id.type === "Identifier") {
+                denialResponseVars.add(decl.id.name);
+              }
+              continue;
+            }
+            if (!isBenignPreambleExpression(decl.init)) {
+              return "none";
+            }
+            if (decl.id.type === "Identifier") {
+              const polarity = evaluateAdminCondition(decl.init, adminVarPolarities);
+              if (polarity) adminVarPolarities.set(decl.id.name, polarity);
+            }
+          }
+          continue;
+        }
+
+        if (stmt.type === "ExpressionStatement") {
+          const expr = unwrapExpression(stmt.expression);
+          if (expr && expr.type === "Literal" && typeof expr.value === "string") {
+            // Directive such as "use server"
+            continue;
+          }
+          if (analyzeCallGuard(stmt.expression, visited) === "aborts") {
+            return "aborts";
+          }
+          if (expr && expr.type === "LogicalExpression") {
+            const leftPolarity = evaluateAdminCondition(expr.left, adminVarPolarities);
+            const rightAborts =
+              isAbortCall(expr.right) || analyzeCallGuard(expr.right, visited) === "aborts";
+            if (
+              rightAborts &&
+              ((expr.operator === "||" && leftPolarity === "requires-admin") ||
+                (expr.operator === "&&" && leftPolarity === "denies-non-admin"))
+            ) {
+              return "aborts";
+            }
+          }
+          return "none";
+        }
+
+        if (stmt.type === "IfStatement") {
+          if (!isBenignPreambleExpression(stmt.test)) {
+            return "none";
+          }
+
+          const polarity = evaluateAdminCondition(stmt.test, adminVarPolarities);
+          if (polarity === "denies-non-admin") {
+            const exitKind = statementExitKind(stmt.consequent, visited);
+            if (exitKind !== "none") return exitKind;
+          } else if (polarity === "requires-admin") {
+            const exitKind = statementExitKind(stmt.alternate, visited);
+            if (exitKind !== "none") return exitKind;
+          } else if (isDenialResponseTest(stmt.test, denialResponseVars)) {
+            const exitKind = statementExitKind(stmt.consequent, visited);
+            if (exitKind !== "none") return exitKind;
+          }
+
+          if (stmt.alternate) {
+            const consequentStmts =
+              stmt.consequent.type === "BlockStatement" ? stmt.consequent.body : [stmt.consequent];
+            const alternateStmts =
+              stmt.alternate.type === "BlockStatement" ? stmt.alternate.body : [stmt.alternate];
+            const both = combineBothBranchGuards(
+              analyzeStatements(
+                consequentStmts,
+                new Map(adminVarPolarities),
+                new Set(denialResponseVars),
+                visited,
+              ),
+              analyzeStatements(
+                alternateStmts,
+                new Map(adminVarPolarities),
+                new Set(denialResponseVars),
+                visited,
+              ),
+            );
+            if (both !== "none") return both;
+          }
+
+          return "none";
+        }
+
+        if (stmt.type === "BlockStatement") {
+          const nested = analyzeStatements(
+            stmt.body,
+            new Map(adminVarPolarities),
+            new Set(denialResponseVars),
+            visited,
+          );
+          if (nested !== "none") return nested;
+          return "none";
+        }
+
+        if (stmt.type === "TryStatement") {
+          const tryGuard = analyzeStatements(
+            stmt.block.body,
+            new Map(adminVarPolarities),
+            new Set(denialResponseVars),
+            visited,
+          );
+          if (tryGuard !== "none") {
+            if (!stmt.handler) return tryGuard;
+            const catchExit = statementExitKind(stmt.handler.body, visited);
+            if (catchExit !== "none") return combineBothBranchGuards(tryGuard, catchExit);
+          }
+          return "none";
+        }
+
+        if (stmt.type === "ReturnStatement") {
+          if (stmt.argument) {
+            const callGuard = analyzeCallGuard(stmt.argument, visited);
+            if (callGuard !== "none") return "returns";
+          }
+          return "none";
+        }
+
+        return "none";
+      }
+
+      return "none";
+    }
+
+    function analyzeFunctionAdminGuard(fnNode, visited) {
+      if (!fnNode || !fnNode.body) return "none";
+      if (fnNode.body.type === "BlockStatement") {
+        return analyzeStatements(fnNode.body.body, new Map(), new Set(), visited);
+      }
+      const callGuard = analyzeCallGuard(fnNode.body, visited);
+      if (callGuard !== "none") return callGuard;
+      return "none";
     }
 
     return {
@@ -501,78 +782,98 @@ const requireAdminGuard = {
         }
       },
       Program(programNode) {
-        const localFunctions = new Map();
         const entrypoints = [];
-        const pendingRefs = [];
+        const unverifiedExports = [];
 
         for (const stmt of programNode.body) {
-          if (stmt.type === "FunctionDeclaration" && stmt.id) {
-            localFunctions.set(stmt.id.name, stmt);
-          } else if (stmt.type === "VariableDeclaration") {
-            for (const decl of stmt.declarations) {
-              if (decl.id.type === "Identifier" && decl.init) {
-                const init = unwrapExpression(decl.init);
-                if (isFunctionNode(init)) localFunctions.set(decl.id.name, init);
-              }
-            }
-          } else if (stmt.type === "ExportDefaultDeclaration") {
+          if (stmt.type === "ExportDefaultDeclaration") {
             const decl = unwrapExpression(stmt.declaration);
             if (isFunctionNode(decl)) {
-              if (decl.type === "FunctionDeclaration" && decl.id) {
-                localFunctions.set(decl.id.name, decl);
-              }
               entrypoints.push({ node: stmt, fn: decl });
             } else if (decl && decl.type === "Identifier") {
-              pendingRefs.push({ node: stmt, refName: decl.name });
+              const target = resolveLexicalFunction(decl);
+              if (target) {
+                entrypoints.push({ node: stmt, fn: target });
+              } else {
+                unverifiedExports.push(stmt);
+              }
+            } else {
+              unverifiedExports.push(stmt);
             }
           } else if (stmt.type === "ExportNamedDeclaration" && stmt.exportKind !== "type") {
-            if (stmt.declaration) {
-              if (stmt.declaration.type === "FunctionDeclaration") {
-                if (stmt.declaration.id) {
-                  localFunctions.set(stmt.declaration.id.name, stmt.declaration);
+            if (stmt.source) {
+              for (const spec of stmt.specifiers) {
+                if (spec.type === "ExportSpecifier" && spec.exportKind !== "type") {
+                  const exportedName =
+                    spec.exported.type === "Identifier" ? spec.exported.name : spec.exported.value;
+                  if (!NEXT_ROUTE_CONFIG_EXPORTS.has(exportedName)) {
+                    unverifiedExports.push(spec);
+                  }
                 }
+              }
+            } else if (stmt.declaration) {
+              if (stmt.declaration.type === "FunctionDeclaration") {
                 entrypoints.push({ node: stmt.declaration, fn: stmt.declaration });
               } else if (stmt.declaration.type === "VariableDeclaration") {
                 for (const decl of stmt.declaration.declarations) {
                   if (decl.id.type === "Identifier" && decl.init) {
                     const init = unwrapExpression(decl.init);
                     if (isFunctionNode(init)) {
-                      localFunctions.set(decl.id.name, init);
                       entrypoints.push({ node: decl, fn: init });
                     } else if (init && init.type === "Identifier") {
-                      pendingRefs.push({ node: decl, refName: init.name });
+                      const target = resolveLexicalFunction(init);
+                      if (target) {
+                        entrypoints.push({ node: decl, fn: target });
+                      } else if (HTTP_METHOD_NAMES.has(decl.id.name)) {
+                        unverifiedExports.push(decl);
+                      }
+                    } else if (HTTP_METHOD_NAMES.has(decl.id.name)) {
+                      unverifiedExports.push(decl);
                     }
                   }
                 }
               }
-            } else if (!stmt.source) {
+            } else {
               for (const spec of stmt.specifiers) {
                 if (
                   spec.type === "ExportSpecifier" &&
                   spec.exportKind !== "type" &&
                   spec.local.type === "Identifier"
                 ) {
-                  pendingRefs.push({ node: spec, refName: spec.local.name });
+                  const target = resolveLexicalFunction(spec.local);
+                  const exportedName =
+                    spec.exported.type === "Identifier" ? spec.exported.name : spec.exported.value;
+                  if (target) {
+                    entrypoints.push({ node: spec, fn: target });
+                  } else if (!NEXT_ROUTE_CONFIG_EXPORTS.has(exportedName)) {
+                    const localVar = findVariableInScope(sourceCode, spec.local);
+                    const isImported = Boolean(
+                      localVar && localVar.defs.some((def) => def.type === "ImportBinding"),
+                    );
+                    if (isImported || HTTP_METHOD_NAMES.has(exportedName)) {
+                      unverifiedExports.push(spec);
+                    }
+                  }
                 }
               }
             }
+          } else if (stmt.type === "ExportAllDeclaration" && stmt.exportKind !== "type") {
+            unverifiedExports.push(stmt);
           }
         }
 
-        for (const pending of pendingRefs) {
-          const target = localFunctions.get(pending.refName);
-          if (target) {
-            entrypoints.push({ node: pending.node, fn: target });
-          }
-        }
-
-        if (entrypoints.length === 0) {
+        if (entrypoints.length === 0 && unverifiedExports.length === 0) {
           context.report({ node: programNode, messageId: "missingAdminCheck" });
           return;
         }
 
+        for (const node of unverifiedExports) {
+          context.report({ node, messageId: "missingAdminCheck" });
+        }
+
         for (const entry of entrypoints) {
-          if (!hasAccessControllingAdminCheck(entry.fn, localFunctions, new Set([entry.fn]))) {
+          const result = analyzeFunctionAdminGuard(entry.fn, new Set([entry.fn]));
+          if (result === "none") {
             context.report({ node: entry.node, messageId: "missingAdminCheck" });
           }
         }

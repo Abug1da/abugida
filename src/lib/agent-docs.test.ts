@@ -7,9 +7,22 @@ import { test } from "node:test";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
-// Next.js 16 writes and restores this managed block in root AGENTS.md during `next dev`.
+// Next.js 16 writes and restores this exact managed block in root AGENTS.md during `next dev`.
 const NEXTJS_START_MARKER = "<!-- BEGIN:nextjs-agent-rules -->";
 const NEXTJS_END_MARKER = "<!-- END:nextjs-agent-rules -->";
+const EXPECTED_NEXTJS_AGENTS_BLOCK = `${NEXTJS_START_MARKER}
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in \`node_modules/next/dist/docs/\` (resolved from this file's directory; in monorepos the \`next\` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by \`next dev\` — verify at \`node_modules/next/dist/server/lib/generate-agent-files.js\`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+${NEXTJS_END_MARKER}`;
+
+function isValidRootAgentsMd(text: string): boolean {
+  return text.replace(/\r\n/g, "\n").trim() === EXPECTED_NEXTJS_AGENTS_BLOCK;
+}
 
 const CAPS = {
   agentsMd: { maxBytes: 900, maxLines: 12 },
@@ -80,15 +93,10 @@ test("agent-docs guard: root AGENTS.md contains only the Next.js managed block w
   );
   assert.ok(lines <= CAPS.agentsMd.maxLines, `AGENTS.md is ${lines} lines (cap: ${CAPS.agentsMd.maxLines})`);
 
-  const start = text.indexOf(NEXTJS_START_MARKER);
-  const end = text.indexOf(NEXTJS_END_MARKER);
-  assert.ok(start !== -1 && end > start, "AGENTS.md must only contain the Next.js managed block");
-
-  const outsideManagedBlock = (text.slice(0, start) + text.slice(end + NEXTJS_END_MARKER.length)).trim();
   assert.equal(
-    outsideManagedBlock,
-    "",
-    "AGENTS.md must not contain custom project rules outside the Next.js managed block; encode rules as lint/types/tests instead.",
+    isValidRootAgentsMd(text),
+    true,
+    "AGENTS.md must match only the unmodified Next.js managed block; encode project rules as lint/types/tests instead.",
   );
 });
 
@@ -164,6 +172,9 @@ test("agent-docs guard: listRepoFiles preserves non-ASCII and whitespace paths w
   try {
     execFileSync("git", ["init", "-q"], { cwd: tmpDir });
     execFileSync("git", ["config", "core.quotepath", "true"], { cwd: tmpDir });
+    const emptyExcludes = path.join(tmpDir, ".git", "empty-excludes");
+    fs.writeFileSync(emptyExcludes, "", "utf8");
+    execFileSync("git", ["config", "core.excludesFile", emptyExcludes], { cwd: tmpDir });
 
     const nonAsciiDoc = "docs/ፊደል.md";
     const nonAsciiForbidden = "src/ፊደል/AGENTS.md";
@@ -198,4 +209,18 @@ test("agent-docs guard: listRepoFiles preserves non-ASCII and whitespace paths w
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("agent-docs guard: rejects custom instructions inserted inside or outside AGENTS.md managed markers", () => {
+  assert.equal(isValidRootAgentsMd(`${EXPECTED_NEXTJS_AGENTS_BLOCK}\n`), true);
+  assert.equal(isValidRootAgentsMd(EXPECTED_NEXTJS_AGENTS_BLOCK.replace(/\n/g, "\r\n")), true);
+
+  const injectedInside = EXPECTED_NEXTJS_AGENTS_BLOCK.replace(
+    NEXTJS_END_MARKER,
+    `Always use tabs.\n\n${NEXTJS_END_MARKER}`,
+  );
+  assert.equal(isValidRootAgentsMd(injectedInside), false);
+
+  const injectedOutside = `${EXPECTED_NEXTJS_AGENTS_BLOCK}\n\nAlways use tabs.\n`;
+  assert.equal(isValidRootAgentsMd(injectedOutside), false);
 });

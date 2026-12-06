@@ -5,16 +5,15 @@ import { nextCookies } from "better-auth/next-js";
 import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import * as schema from "../../db/schema";
-import { type Email, sendEmail } from "../email/send";
-import { resetPassword, verifyEmail } from "../email/templates";
-import { assertSignUpTermsAccepted, stampTermsAcceptedAt, TERMS_ACCEPTED_AT_FIELD } from "./consent";
-import { passwordPolicyPlugin } from "./password-policy";
-import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "./password-rules";
+import * as schema from "../../db/schema.ts";
+import { type Email, sendEmail } from "../email/send.ts";
+import { resetPassword, verifyEmail } from "../email/templates.ts";
+import { assertSignUpTermsAccepted, stampTermsAcceptedAt, TERMS_ACCEPTED_AT_FIELD } from "./consent.ts";
+import { passwordPolicyPlugin } from "./password-policy.ts";
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "./password-rules.ts";
 
 const EMAILS_PER_HOUR = 3;
 
-// Pure factory with no server-only imports, so the Better Auth CLI can load it too.
 export function createAuth(db: PostgresJsDatabase<typeof schema>) {
   // Better Auth rate-limits these endpoints per IP; this also caps each address, so nobody can
   // flood one inbox (or burn the provider's daily quota) from many IPs. Runs in the background so
@@ -67,8 +66,6 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
     },
     user: {
       additionalFields: {
-        // "admin" can use /admin. Never settable from sign-up or the API (input: false); granted
-        // only by `bun run admin:grant <email>`.
         role: { type: "string", required: false, defaultValue: "learner", input: false },
         termsAcceptedAt: TERMS_ACCEPTED_AT_FIELD,
       },
@@ -82,11 +79,7 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         },
       },
     },
-    // Rate limiting only covers requests through /api/auth, so auth forms must call that endpoint
-    // (authClient), not auth.api. Counters live in Postgres so they survive restarts and replicas.
-    // /delete-user checks a password, so it gets the same strict limit as sign-in. The three
-    // endpoints that send email get a few per 15 minutes per IP, to protect the provider's daily
-    // quota (sign-up sends a verification email).
+    // Counters live in Postgres so they survive restarts and replicas.
     rateLimit: {
       storage: "database",
       customRules: {
@@ -117,7 +110,6 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         },
       },
     },
-    // nextCookies must stay last: it lets server actions set auth cookies.
     plugins: [passwordPolicyPlugin(), nextCookies()],
   });
 }

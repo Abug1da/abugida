@@ -1,13 +1,5 @@
 import { earlierPublished, OPTION_COUNT, type Character, type Content, type Lesson } from './content.ts'
 
-/* Quiz engine, ported from the content-engine branch: pure functions, no database, no React.
-   Flow: createSession → submit() per answer until the queue is empty → finishSession().
-   Orders count 1–7 here (the old engine used 0–6).
-
-   recognize: show the fidel, pick its sound.
-   produce:   give the sound, pick the fidel. Skipped for sounds shared by several fidel (ሀ/ሐ/ኀ/ኸ).
-   contrast:  show the fidel, pick which gebeta row it belongs to, among look-alike and
-              same-sound rows (ሑ → ሀ ሐ ኀ ኸ). */
 export type QuestionType = 'recognize' | 'produce' | 'contrast'
 
 export interface Question {
@@ -25,6 +17,12 @@ export interface Session {
   firstTry: Record<string, boolean> // subjectId → answered correctly on the first attempt
 }
 
+export interface TestSessionState {
+  session: Session
+  step: number
+  romanizations: Record<string, string> // frozen at Test start so mid-Test edits don't change displayed text
+}
+
 export interface ProgressRecord {
   attempts: number
   correct: number
@@ -36,7 +34,8 @@ export type LessonStatus = 'locked' | 'available' | 'complete'
 
 const REVIEW_COUNT = 5
 const MASTERY_STREAK = 2 // only used to pick review items
-const PASS_SCORE = 0.7
+export const PASS_SCORE = 0.7
+export const PASS_SCORE_PERCENT = Math.round(PASS_SCORE * 100)
 
 const TYPES: QuestionType[] = ['recognize', 'produce', 'contrast']
 

@@ -1,12 +1,17 @@
-/* Fidel course content as the quiz engine sees it, plus the pieces the seed script and the
-   admin share: building the 231 characters from the seed JSON, and validating the course.
-   Pure TypeScript: no database, no React. */
+export type FidelOrder = 1 | 2 | 3 | 4 | 5 | 6 | 7
+
+export const FIDEL_ORDERS: readonly FidelOrder[] = [1, 2, 3, 4, 5, 6, 7]
+
+export function toFidelOrder(order: number): FidelOrder {
+  if (order === 1 || order === 2 || order === 3 || order === 4 || order === 5 || order === 6 || order === 7) return order
+  throw new RangeError(`invalid fidel order: ${order}`)
+}
 
 export interface Character {
   id: string // the fidel itself, e.g. ሁ
   family: string // first-order fidel of its row in the ፊደል ገበታ, e.g. ሀ
   familyPosition: number // row in the gebeta, 0-based
-  order: number // 1–7, as learners count
+  order: FidelOrder
   romanization: string
   audioUrl: string | null
   contrastFamilies: string[] // look-alike or same-sound rows, e.g. ሀ → ሐ ኀ ኸ
@@ -38,7 +43,7 @@ export interface SeedFamily {
 const VOWELS = ['e', 'u', 'ī', 'a', 'ē', '', 'o'] as const
 
 /** Ethiopic Unicode lays out each gebeta row as 7 consecutive code points, 1st order first. */
-export const characterAt = (family: string, order: number) => String.fromCodePoint(family.codePointAt(0)! + order - 1)
+export const characterAt = (family: string, order: FidelOrder) => String.fromCodePoint(family.codePointAt(0)! + order - 1)
 
 export function buildCharacters(
   families: SeedFamily[],
@@ -48,7 +53,7 @@ export function buildCharacters(
   const characters: Record<string, Character> = {}
   families.forEach((fam, familyPosition) => {
     const contrastFamilies = [...new Set(contrastSets.filter((s) => s.includes(fam.id)).flat())].filter((f) => f !== fam.id)
-    for (let order = 1; order <= 7; order++) {
+    for (const order of FIDEL_ORDERS) {
       const id = characterAt(fam.id, order)
       const romanization = (order === 1 && fam.first) || (order === 6 && fam.sixth) || fam.consonant + VOWELS[order - 1]
       characters[id] = { id, family: fam.id, familyPosition, order, romanization, audioUrl: audio[id] ?? null, contrastFamilies }

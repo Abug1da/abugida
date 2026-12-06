@@ -7,7 +7,6 @@
 # session, rate_limit, email_send and verification tables are left out of the dump, so backups hold
 # no IPs or live reset links; after a restore everyone signs in again and asks for new links.
 # healthchecks.io is pinged at start, success and failure; it emails if a night is missed.
-# Restore: see README ("Backups").
 set -eu
 export PGTZ=UTC # the timestamp columns hold UTC, so compare them with now() in UTC
 

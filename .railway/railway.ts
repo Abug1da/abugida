@@ -23,7 +23,7 @@ export default defineRailway(() => {
       // Set these once with `railway variables` or the dashboard; preserve() keeps them on apply.
       BETTER_AUTH_SECRET: preserve(),
       BETTER_AUTH_URL: preserve(),
-      RESEND_API_KEY: preserve(), // send-only key for mail.theabugida.org (README, "Email")
+      RESEND_API_KEY: preserve(), // send-only key for mail.theabugida.org
     },
   });
 

@@ -126,6 +126,8 @@ test("abugida/require-admin-guard: requires server-side admin check per entrypoi
       { code: `export async function GET() { await requireAdmin(); return Response.json({}); } export async function POST() { await assertAdmin(); return Response.json({}); }` },
       { code: `export async function saveLesson() { await requireAdmin(); } export async function deleteLesson() { if (!viewer?.isAdmin) throw new Error(); }` },
       { code: `async function ensureAdmin() { await requireAdmin(); } export async function GET() { await ensureAdmin(); } export async function POST() { await ensureAdmin(); }` },
+      { code: `function ensureAdmin() { return requireAdmin(); } export async function GET() { await ensureAdmin(); return Response.json({}); }` },
+      { code: `async function getAdmin() { return await requireAdmin(); } export async function GET() { const admin = await getAdmin(); return Response.json({ id: admin.id }); }` },
       { code: `async function checkAdmin() { if (session.user.role !== "admin") return new Response(null, { status: 403 }); return null; } export async function GET() { const denied = await checkAdmin(); if (denied) return denied; return Response.json({}); }` },
       { code: `export async function GET() { try { await requireAdmin(); } catch { return new Response(null, { status: 403 }); } return Response.json({}); }` },
       { code: `export async function GET() { if (flag) { await requireAdmin(); } else { await assertAdmin(); } return Response.json({}); }` },
@@ -203,6 +205,14 @@ test("abugida/require-admin-guard: requires server-side admin check per entrypoi
         errors: [{ messageId: "missingAdminCheck" }],
       },
       {
+        code: "export async function POST() { const r = await sql`DELETE FROM users`; await requireAdmin(); return Response.json(r); }",
+        errors: [{ messageId: "missingAdminCheck" }],
+      },
+      {
+        code: `export async function GET() { (await deleteAllUsers() && viewer.isAdmin) || redirect("/"); return Response.json({}); }`,
+        errors: [{ messageId: "missingAdminCheck" }],
+      },
+      {
         code: `export async function GET() { try { await requireAdmin(); } catch {} return Response.json(protectedData); }`,
         errors: [{ messageId: "missingAdminCheck" }],
       },
@@ -232,6 +242,14 @@ test("abugida/require-admin-guard: requires server-side admin check per entrypoi
       },
       {
         code: `import { POST } from "./handlers"; export async function GET() { await requireAdmin(); return Response.json({}); } export { POST };`,
+        errors: [{ messageId: "missingAdminCheck" }],
+      },
+      {
+        code: `export async function saveLesson() { await requireAdmin(); } export const deleteUser = wrap(async () => db.delete(users));`,
+        errors: [{ messageId: "missingAdminCheck" }],
+      },
+      {
+        code: `export async function saveLesson() { await requireAdmin(); } const b = wrap(x); export { b };`,
         errors: [{ messageId: "missingAdminCheck" }],
       },
       {

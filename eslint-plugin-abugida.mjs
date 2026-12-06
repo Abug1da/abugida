@@ -332,7 +332,6 @@ const ALLOWED_PREAMBLE_CALL_NAMES = new Set([
   "cookies",
   "Boolean",
 ]);
-const HTTP_METHOD_NAMES = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 const NEXT_ROUTE_CONFIG_EXPORTS = new Set([
   "metadata",
   "viewport",
@@ -576,7 +575,8 @@ const requireAdminGuard = {
       if (
         node.type === "AssignmentExpression" ||
         node.type === "UpdateExpression" ||
-        node.type === "NewExpression"
+        node.type === "NewExpression" ||
+        node.type === "TaggedTemplateExpression"
       ) {
         return false;
       }
@@ -663,7 +663,7 @@ const requireAdminGuard = {
           if (analyzeCallGuard(stmt.expression, visited) === "aborts") {
             return "aborts";
           }
-          if (expr && expr.type === "LogicalExpression") {
+          if (expr && expr.type === "LogicalExpression" && isBenignPreambleExpression(expr.left)) {
             const leftPolarity = evaluateAdminCondition(expr.left, adminVarPolarities);
             const rightAborts =
               isAbortCall(expr.right) || analyzeCallGuard(expr.right, visited) === "aborts";
@@ -749,7 +749,7 @@ const requireAdminGuard = {
         if (stmt.type === "ReturnStatement") {
           if (stmt.argument) {
             const callGuard = analyzeCallGuard(stmt.argument, visited);
-            if (callGuard !== "none") return "returns";
+            if (callGuard !== "none") return callGuard;
           }
           return "none";
         }
@@ -816,6 +816,9 @@ const requireAdminGuard = {
                 entrypoints.push({ node: stmt.declaration, fn: stmt.declaration });
               } else if (stmt.declaration.type === "VariableDeclaration") {
                 for (const decl of stmt.declaration.declarations) {
+                  if (decl.id.type === "Identifier" && NEXT_ROUTE_CONFIG_EXPORTS.has(decl.id.name)) {
+                    continue;
+                  }
                   if (decl.id.type === "Identifier" && decl.init) {
                     const init = unwrapExpression(decl.init);
                     if (isFunctionNode(init)) {
@@ -824,12 +827,14 @@ const requireAdminGuard = {
                       const target = resolveLexicalFunction(init);
                       if (target) {
                         entrypoints.push({ node: decl, fn: target });
-                      } else if (HTTP_METHOD_NAMES.has(decl.id.name)) {
+                      } else {
                         unverifiedExports.push(decl);
                       }
-                    } else if (HTTP_METHOD_NAMES.has(decl.id.name)) {
+                    } else {
                       unverifiedExports.push(decl);
                     }
+                  } else {
+                    unverifiedExports.push(decl);
                   }
                 }
               }
@@ -840,19 +845,16 @@ const requireAdminGuard = {
                   spec.exportKind !== "type" &&
                   spec.local.type === "Identifier"
                 ) {
-                  const target = resolveLexicalFunction(spec.local);
                   const exportedName =
                     spec.exported.type === "Identifier" ? spec.exported.name : spec.exported.value;
+                  if (NEXT_ROUTE_CONFIG_EXPORTS.has(exportedName)) {
+                    continue;
+                  }
+                  const target = resolveLexicalFunction(spec.local);
                   if (target) {
                     entrypoints.push({ node: spec, fn: target });
-                  } else if (!NEXT_ROUTE_CONFIG_EXPORTS.has(exportedName)) {
-                    const localVar = findVariableInScope(sourceCode, spec.local);
-                    const isImported = Boolean(
-                      localVar && localVar.defs.some((def) => def.type === "ImportBinding"),
-                    );
-                    if (isImported || HTTP_METHOD_NAMES.has(exportedName)) {
-                      unverifiedExports.push(spec);
-                    }
+                  } else {
+                    unverifiedExports.push(spec);
                   }
                 }
               }

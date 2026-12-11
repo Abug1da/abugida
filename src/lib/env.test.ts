@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isProductionEnvironment } from "./env.ts";
+import { DEFAULT_SITE_URL, getSiteUrl, isProductionEnvironment } from "./env.ts";
+
+test("getSiteUrl: prefers NEXT_PUBLIC_SITE_URL, falls back to BETTER_AUTH_URL, then canonical production origin", () => {
+  assert.equal(
+    getSiteUrl({
+      NEXT_PUBLIC_SITE_URL: "https://theabugida.org/",
+      BETTER_AUTH_URL: "http://localhost:3000",
+    }),
+    "https://theabugida.org",
+  );
+  assert.equal(getSiteUrl({ BETTER_AUTH_URL: "http://localhost:3000/" }), "http://localhost:3000");
+  assert.equal(getSiteUrl({ NEXT_PUBLIC_SITE_URL: "   ", BETTER_AUTH_URL: "https://staging.theabugida.org/app" }), "https://staging.theabugida.org");
+  assert.equal(getSiteUrl({}), DEFAULT_SITE_URL);
+});
+
+test("getSiteUrl: falls back to canonical production origin on malformed or non-HTTP URLs", () => {
+  assert.equal(getSiteUrl({ BETTER_AUTH_URL: "not-a-url" }), DEFAULT_SITE_URL);
+  assert.equal(getSiteUrl({ BETTER_AUTH_URL: "javascript:alert(1)" }), DEFAULT_SITE_URL);
+  assert.equal(getSiteUrl({ BETTER_AUTH_URL: "" }), DEFAULT_SITE_URL);
+});
 
 test("isProductionEnvironment: recognizes Railway production and rejects non-production Railway envs", () => {
   assert.equal(isProductionEnvironment({ RAILWAY_ENVIRONMENT_NAME: "production", NODE_ENV: "production" }), true);

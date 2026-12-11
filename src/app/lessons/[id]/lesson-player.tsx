@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PASS_SCORE_PERCENT } from "@/lib/fidel/engine";
 import type { AnswerResult, QuestionView } from "@/lib/fidel/view";
-import { answerTest, startTest } from "./actions";
+import { answerTest, resumeTest, startTest } from "./actions";
 import { LearnCards, type Card } from "./learn-cards";
 import { Quiz, type QuizStart } from "./quiz";
 
@@ -17,6 +17,10 @@ type StartedTest = {
   remaining: number;
 };
 type Step = "learn" | "practice" | "test";
+type TestMode =
+  | { kind: "ready"; notice?: "other-lesson" }
+  | { kind: "resume" }
+  | { kind: "start" };
 const STEPS: { id: Step; label: string }[] = [
   { id: "learn", label: "Learn" },
   { id: "practice", label: "Practice" },
@@ -34,20 +38,24 @@ export function LessonPlayer(props: {
   hasOpenTest: boolean;
 }) {
   const [step, setStep] = useState<Step>(props.hasOpenTest ? "test" : "learn");
+  const [testMode, setTestMode] = useState<TestMode>(props.hasOpenTest ? { kind: "resume" } : { kind: "ready" });
   const [run, setRun] = useState(0); // remounts a quiz to start it again
   const [resumedMidTest, setResumedMidTest] = useState(false);
   const activeSessionId = useRef<string | null>(null);
   const pendingRestartSessionId = useRef<string | null>(null);
+  const testCompleted = useRef(false);
   const activeRun = useRef(0);
 
   // If the browser restores this page from bfcache while mid-test, re-read the live server
-  // session instead of submitting against a stale step.
+  // session with the read-only resume action so another lesson's session is never replaced.
   useEffect(() => {
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted && step === "test" && activeSessionId.current) {
         activeRun.current++;
         pendingRestartSessionId.current = null;
+        testCompleted.current = false;
         setResumedMidTest(false);
+        setTestMode({ kind: "resume" });
         setRun((r) => r + 1);
       }
     };
@@ -56,19 +64,41 @@ export function LessonPlayer(props: {
   }, [step]);
 
   const selectStep = (next: Step) => {
-    if (step === "test" && next !== "test") {
+    if (next === step) return;
+    if (step === "test") {
       activeRun.current++;
       activeSessionId.current = null;
       pendingRestartSessionId.current = null;
+      testCompleted.current = false;
       setResumedMidTest(false);
+    }
+    if (next === "test") {
+      // Check read-only for an open session on this lesson before showing the start screen.
+      setTestMode({ kind: "resume" });
+      setRun((r) => r + 1);
     }
     setStep(next);
   };
 
+  const beginTest = () => {
+    activeRun.current++;
+    pendingRestartSessionId.current = null;
+    testCompleted.current = false;
+    setResumedMidTest(false);
+    setStep("test");
+    setTestMode({ kind: "start" });
+    setRun((r) => r + 1);
+  };
+
   const retryTest = () => {
+    if (testCompleted.current || testMode.kind === "start") {
+      beginTest();
+      return;
+    }
     activeRun.current++;
     pendingRestartSessionId.current = null;
     setResumedMidTest(false);
+    setTestMode({ kind: "resume" });
     setRun((r) => r + 1);
   };
 
@@ -77,14 +107,44 @@ export function LessonPlayer(props: {
     if (!expectedSessionId) return;
     activeRun.current++;
     pendingRestartSessionId.current = expectedSessionId;
+    testCompleted.current = false;
     setResumedMidTest(false);
+    setTestMode({ kind: "start" });
     setRun((r) => r + 1);
   };
 
-  // Always read the current session from the server (never trust a cached RSC snapshot after Back
-  // navigation); startTest resumes an existing open session for this lesson under the advisory lock.
-  const startOrResumeTest = async (): Promise<QuizStart> => {
+  // Automatic mount/restore paths call read-only `resumeTest`; only explicit learner actions
+  // ("Take the test" / "Start test" / "Start over") call `startTest`.
+  const runTest = async (): Promise<QuizStart> => {
     const token = ++activeRun.current;
+    if (testMode.kind === "resume") {
+      const resumed = await resumeTest(props.lessonId);
+      if (!resumed.ok) {
+        if (resumed.reason === "error") {
+          if (activeRun.current === token) activeSessionId.current = null;
+          throw new Error(resumed.error);
+        }
+        if (activeRun.current === token) {
+          activeSessionId.current = null;
+          setResumedMidTest(false);
+          setTestMode({ kind: "ready", notice: resumed.reason === "other-lesson" ? "other-lesson" : undefined });
+        }
+        // Quiz unmounts on the next render when testMode switches to "ready".
+        return new Promise<QuizStart>(() => {});
+      }
+      if (activeRun.current === token) {
+        activeSessionId.current = resumed.sessionId;
+        testCompleted.current = false;
+        setResumedMidTest(resumed.step > 0);
+      }
+      return makeTestRun(resumed, () => {
+        if (activeRun.current === token) {
+          activeSessionId.current = null;
+          testCompleted.current = true;
+        }
+      });
+    }
+
     const expectedSessionId = pendingRestartSessionId.current;
     pendingRestartSessionId.current = null;
     const started = expectedSessionId
@@ -96,10 +156,14 @@ export function LessonPlayer(props: {
     }
     if (activeRun.current === token) {
       activeSessionId.current = started.sessionId;
+      testCompleted.current = false;
       setResumedMidTest(started.resumed && started.step > 0);
     }
     return makeTestRun(started, () => {
-      if (activeRun.current === token) activeSessionId.current = null;
+      if (activeRun.current === token) {
+        activeSessionId.current = null;
+        testCompleted.current = true;
+      }
     });
   };
 
@@ -133,7 +197,7 @@ export function LessonPlayer(props: {
           finishedLabel="Practice again"
           onRestart={() => setRun((r) => r + 1)}
           extra={() => (
-            <Button variant="outline" onClick={() => selectStep("test")}>
+            <Button variant="outline" onClick={beginTest}>
               Take the test
             </Button>
           )}
@@ -143,10 +207,32 @@ export function LessonPlayer(props: {
       {step === "test" &&
         (props.preview ? (
           <p className="text-muted-foreground">Tests aren&apos;t available in preview, since they record a score. Use Practice to try the questions.</p>
+        ) : testMode.kind === "ready" ? (
+          <div className="flex max-w-reading flex-col items-start gap-4">
+            <p className="text-muted-foreground">
+              {props.alreadyComplete
+                ? "You've passed this lesson. Take the test again any time."
+                : `Score ${PASS_SCORE_PERCENT}% or more to unlock the next lesson.`}{" "}
+              Only your first answer to each question counts.
+            </p>
+            {testMode.notice === "other-lesson" && (
+              <p className="text-sm text-muted-foreground">
+                You have an unfinished test in another lesson. Starting this test will replace it.
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={beginTest}>Take the test</Button>
+              {testMode.notice === "other-lesson" && (
+                <Link href="/lessons" className={buttonVariants({ variant: "outline" })}>
+                  Back to lessons
+                </Link>
+              )}
+            </div>
+          </div>
         ) : (
           <Quiz
             key={`test-${run}`}
-            start={startOrResumeTest}
+            start={runTest}
             intro={
               <div className="flex flex-col gap-2">
                 <p className="max-w-reading text-muted-foreground">

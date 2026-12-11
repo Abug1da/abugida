@@ -211,6 +211,15 @@ interface StartTestRequest {
 }
 
 type TestStartPlan = { action: 'resume' } | { action: 'create' } | { action: 'conflict'; error: string }
+type TestResumePlan = { action: 'resume' } | { action: 'miss'; reason: 'none' | 'other-lesson' }
+
+/** Decide whether an automatic resume-only lookup should resume an open session without ever
+    writing or deleting another lesson's unfinished session. */
+export function planTestResume(existing: OpenSessionRef | null, lessonId: string): TestResumePlan {
+  if (!existing || !existing.hasQuestion) return { action: 'miss', reason: 'none' }
+  if (existing.lessonId !== lessonId) return { action: 'miss', reason: 'other-lesson' }
+  return { action: 'resume' }
+}
 
 /** Decide whether starting a Test should resume the open session, create a fresh one, or reject
     a stale restart request so an older tab can never discard a newer open session. */

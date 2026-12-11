@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { nextPublishedLessonId, OPTION_COUNT, validateCourse, type Content } from './content.ts'
-import { createSession, finishSession, lessonStatuses, planTestStart, resumeTarget, submit, type Session } from './engine.ts'
+import { createSession, finishSession, lessonStatuses, planTestResume, planTestStart, resumeTarget, submit, type Session } from './engine.ts'
 import { seedContent } from './seed/index.ts'
 
 function seeded(seed: number) {
@@ -211,6 +211,22 @@ test('resumeTarget: caught-up user gets next unlocked lesson; all-complete and e
   const noPublished = clone(content)
   for (const l of noPublished.lessons) l.status = 'draft'
   assert.deepEqual(resumeTarget(noPublished, new Set()), { kind: 'none' })
+})
+
+test('planTestResume: only resumes matching open session and never replaces another lesson', () => {
+  assert.deepEqual(planTestResume(null, 'fidel-01'), { action: 'miss', reason: 'none' })
+  assert.deepEqual(
+    planTestResume({ id: 's1', lessonId: 'fidel-01', hasQuestion: false }, 'fidel-01'),
+    { action: 'miss', reason: 'none' },
+  )
+  assert.deepEqual(
+    planTestResume({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, 'fidel-01'),
+    { action: 'resume' },
+  )
+  assert.deepEqual(
+    planTestResume({ id: 's2', lessonId: 'fidel-02', hasQuestion: true }, 'fidel-01'),
+    { action: 'miss', reason: 'other-lesson' },
+  )
 })
 
 test('planTestStart: resumes matching open session and creates when none, different lesson, or empty', () => {

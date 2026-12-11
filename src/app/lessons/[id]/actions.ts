@@ -6,12 +6,55 @@ import { getDb } from "@/db";
 import { characterProgress, lessonResult, testSession } from "@/db/schema";
 import { lessonAccess, getViewer, loadContent, loadProgress } from "@/lib/fidel/data";
 import { nextPublishedLessonId } from "@/lib/fidel/content";
-import { createSession, finishSession, planTestStart, submit, type TestSessionState } from "@/lib/fidel/engine";
+import { createSession, finishSession, planTestResume, planTestStart, submit, type TestSessionState } from "@/lib/fidel/engine";
 import { romanizationsFor, toView, type AnswerResult, type QuestionView } from "@/lib/fidel/view";
 
 type Start =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number; resumed: boolean }
   | { ok: false; error: string };
+
+type Resume =
+  | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number }
+  | { ok: false; reason: "none" | "other-lesson" }
+  | { ok: false; reason: "error"; error: string };
+
+/** Read-only resume for automatic mount/restore paths: returns the open Test only when it
+    belongs to `lessonId`, and never creates or deletes any session. */
+export async function resumeTest(lessonId: string): Promise<Resume> {
+  const viewer = await getViewer();
+  if (!viewer) return { ok: false, reason: "error", error: "Log in to take the test." };
+  const access = await lessonAccess(viewer, lessonId);
+  if (!access.ok) return { ok: false, reason: "error", error: "This lesson isn't available yet." };
+  if (access.status === "preview") return { ok: false, reason: "error", error: "Previews don't record tests." };
+
+  return getDb().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${viewer.id}, 0))`);
+    const [existing] = await tx
+      .select({ id: testSession.id, lessonId: testSession.lessonId, state: testSession.state })
+      .from(testSession)
+      .where(and(eq(testSession.userId, viewer.id), isNull(testSession.finishedAt)))
+      .limit(1);
+    const head = existing?.state.session.queue[0];
+
+    const plan = planTestResume(
+      existing ? { id: existing.id, lessonId: existing.lessonId, hasQuestion: !!head } : null,
+      lessonId,
+    );
+    if (plan.action === "miss") {
+      return { ok: false as const, reason: plan.reason };
+    }
+    if (!existing || !head) {
+      return { ok: false as const, reason: "none" as const };
+    }
+    return {
+      ok: true as const,
+      sessionId: existing.id,
+      step: existing.state.step,
+      question: toView(head, existing.state.romanizations),
+      remaining: existing.state.session.queue.length,
+    };
+  });
+}
 
 export async function startTest(
   lessonId: string,

@@ -9,26 +9,60 @@ import { nextPublishedLessonId } from "@/lib/fidel/content";
 import { createSession, finishSession, submit, type TestSessionState } from "@/lib/fidel/engine";
 import { romanizationsFor, toView, type AnswerResult, type QuestionView } from "@/lib/fidel/view";
 
-type Start = { ok: true; sessionId: string; question: QuestionView; remaining: number } | { ok: false; error: string };
+type Start =
+  | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number; resumed: boolean }
+  | { ok: false; error: string };
 
-export async function startTest(lessonId: string): Promise<Start> {
+export async function startTest(lessonId: string, options?: { restart?: boolean }): Promise<Start> {
   const viewer = await getViewer();
   if (!viewer) return { ok: false, error: "Log in to take the test." };
   const access = await lessonAccess(viewer, lessonId);
   if (!access.ok) return { ok: false, error: "This lesson isn't available yet." };
   if (access.status === "preview") return { ok: false, error: "Previews don't record tests." };
 
-  const session = createSession(access.content, access.lesson, await loadProgress(viewer.id));
-  const id = crypto.randomUUID();
-  const state: TestSessionState = { session, step: 0, romanizations: romanizationsFor(session.queue, access.content) };
-  await getDb().transaction(async (tx) => {
+  const started = await getDb().transaction(async (tx) => {
     // One open Test per learner: starting a new one abandons the old. The per-user lock makes two
     // tabs starting at once take turns instead of colliding on the one-open-Test index.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${viewer.id}, 0))`);
+    if (options?.restart !== true) {
+      const [existing] = await tx
+        .select({ id: testSession.id, lessonId: testSession.lessonId, state: testSession.state })
+        .from(testSession)
+        .where(and(eq(testSession.userId, viewer.id), isNull(testSession.finishedAt)))
+        .for("update");
+      const head = existing?.state.session.queue[0];
+      if (existing && existing.lessonId === lessonId && head) {
+        return {
+          ok: true as const,
+          sessionId: existing.id,
+          step: existing.state.step,
+          question: toView(head, existing.state.romanizations),
+          remaining: existing.state.session.queue.length,
+          resumed: true,
+        };
+      }
+    }
+
+    const session = createSession(access.content, access.lesson, await loadProgress(viewer.id, tx));
+    const id = crypto.randomUUID();
+    const state: TestSessionState = { session, step: 0, romanizations: romanizationsFor(session.queue, access.content) };
     await tx.delete(testSession).where(and(eq(testSession.userId, viewer.id), isNull(testSession.finishedAt)));
     await tx.insert(testSession).values({ id, userId: viewer.id, lessonId, state });
+    return {
+      ok: true as const,
+      sessionId: id,
+      step: 0,
+      question: toView(session.queue[0], state.romanizations),
+      remaining: session.queue.length,
+      resumed: false,
+    };
   });
-  return { ok: true, sessionId: id, question: toView(session.queue[0], state.romanizations), remaining: session.queue.length };
+
+  if (!started.resumed) {
+    revalidatePath("/lessons");
+    revalidatePath("/");
+  }
+  return started;
 }
 
 export async function answerTest(sessionId: string, step: number, optionIndex: number): Promise<AnswerResult | { error: string }> {
@@ -107,6 +141,9 @@ export async function answerTest(sessionId: string, step: number, optionIndex: n
   // The lesson list (statuses) changed. Skipped if the lesson was unpublished mid-Test, since
   // revalidating also re-renders this lesson's page, which would then be a 404.
   const stillPublished = content.lessons.some((l) => l.status === "published" && l.id === finishedLessonId);
-  if (finishedLessonId && stillPublished) revalidatePath("/lessons");
+  if (finishedLessonId && stillPublished) {
+    revalidatePath("/lessons");
+    revalidatePath("/");
+  }
   return result;
 }

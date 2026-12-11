@@ -32,6 +32,18 @@ export interface ProgressRecord {
 export type Progress = Record<string, ProgressRecord> // by character ID
 export type LessonStatus = 'locked' | 'available' | 'complete'
 
+interface OpenTestSummary {
+  lessonId: string
+  remaining: number
+}
+
+export type ResumeTarget =
+  | { kind: 'in-progress'; lesson: Lesson; lessonNumber: number; remaining: number }
+  | { kind: 'next'; lesson: Lesson; lessonNumber: number }
+  | { kind: 'start'; lesson: Lesson; lessonNumber: number }
+  | { kind: 'all-complete' }
+  | { kind: 'none' }
+
 const REVIEW_COUNT = 5
 const MASTERY_STREAK = 2 // only used to pick review items
 export const PASS_SCORE = 0.7
@@ -157,4 +169,31 @@ export function lessonStatuses(content: Content, completed: Set<string>): Record
     prevComplete = complete
   }
   return out
+}
+
+/** Pick the lesson a returning learner should resume: an open Test on an accessible published
+    lesson first, otherwise the next unlocked published lesson (or 'all-complete' / 'none'). */
+export function resumeTarget(
+  content: Content,
+  completed: Set<string>,
+  openTest?: OpenTestSummary | null,
+): ResumeTarget {
+  const published = content.lessons.filter((l) => l.status === 'published')
+  if (!published.length) return { kind: 'none' }
+
+  const statuses = lessonStatuses(content, completed)
+  if (openTest && openTest.remaining > 0) {
+    const idx = published.findIndex((l) => l.id === openTest.lessonId)
+    if (idx >= 0 && statuses[openTest.lessonId] !== 'locked') {
+      return { kind: 'in-progress', lesson: published[idx], lessonNumber: idx + 1, remaining: openTest.remaining }
+    }
+  }
+
+  const nextIdx = published.findIndex((l) => statuses[l.id] === 'available')
+  if (nextIdx >= 0) {
+    const hasCompleted = published.some((l) => completed.has(l.id))
+    return { kind: hasCompleted ? 'next' : 'start', lesson: published[nextIdx], lessonNumber: nextIdx + 1 }
+  }
+
+  return { kind: 'all-complete' }
 }

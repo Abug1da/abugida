@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { getViewer, lessonAccess, loadProgress } from "@/lib/fidel/data";
+import { getViewer, lessonAccess, loadOpenTestSession, loadProgress } from "@/lib/fidel/data";
 import { createSession } from "@/lib/fidel/engine";
 import { romanizationsFor, toView } from "@/lib/fidel/view";
 import { LessonPlayer, type PracticeQuestion } from "./lesson-player";
@@ -20,13 +20,27 @@ export default async function Page({ params }: PageProps<"/lessons/[id]">) {
   }
   const { content, lesson } = access;
 
+  const [progress, openTest] = await Promise.all([
+    loadProgress(viewer.id),
+    access.status === "preview" ? Promise.resolve(null) : loadOpenTestSession(viewer.id),
+  ]);
+  const initialTest =
+    openTest && openTest.lessonId === lesson.id
+      ? {
+          sessionId: openTest.id,
+          step: openTest.step,
+          question: openTest.question,
+          remaining: openTest.remaining,
+        }
+      : null;
+
   // Practice runs in the browser, so its questions travel with their answers. The graded Test
   // is built on the server when it starts (actions.ts) and never does.
   // A draft that isn't publishable yet (too few characters or sounds) can still be previewed; it
   // just has no Practice.
   let practice: PracticeQuestion[] = [];
   try {
-    const { queue } = createSession(content, lesson, await loadProgress(viewer.id));
+    const { queue } = createSession(content, lesson, progress);
     const romanizations = romanizationsFor(queue, content);
     practice = queue.map((q) => ({ view: toView(q, romanizations), answerIndex: q.options.indexOf(q.answer) }));
   } catch (error) {
@@ -48,11 +62,13 @@ export default async function Page({ params }: PageProps<"/lessons/[id]">) {
         <h1 className="text-3xl font-semibold tracking-tight">{lesson.title}</h1>
       </div>
       <LessonPlayer
+        key={lesson.id}
         lessonId={lesson.id}
         cards={cards}
         practice={practice}
         preview={access.status === "preview"}
         alreadyComplete={access.status === "complete"}
+        initialTest={initialTest}
       />
     </main>
   );

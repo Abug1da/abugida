@@ -1,5 +1,8 @@
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
+import { Suspense } from "react";
 import { buttonVariants } from "@/components/ui/button";
+import { getViewer, loadResumeTarget } from "@/lib/fidel/data";
 import { cn } from "@/lib/utils";
 
 // Placeholder copy and content. The seven forms of ለ show how the script works: one consonant,
@@ -29,6 +32,66 @@ const steps = [
   },
 ];
 
+function LoggedOutCta() {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <Link href="/signup" className={cn(buttonVariants({ size: "lg" }), "h-11 px-5 text-base")}>
+        Start learning
+      </Link>
+      <span className="text-sm text-muted-foreground">Free, with no ads.</span>
+    </div>
+  );
+}
+
+async function readResumeTarget() {
+  try {
+    const viewer = await getViewer();
+    if (!viewer) return null;
+    return await loadResumeTarget(viewer.id);
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("Home resume read failed", error);
+    return null;
+  }
+}
+
+async function HomeCta() {
+  const resume = await readResumeTarget();
+  if (!resume) return <LoggedOutCta />;
+
+  if (resume.kind === "all-complete" || resume.kind === "none") {
+    return (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Link href="/lessons" className={cn(buttonVariants({ size: "lg" }), "h-11 px-5 text-base")}>
+          {resume.kind === "all-complete" ? "Review lessons" : "Go to lessons"}
+        </Link>
+        {resume.kind === "all-complete" && (
+          <span className="text-sm text-muted-foreground">You&apos;ve finished all lessons.</span>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <Link href={`/lessons/${resume.lesson.id}`} className={cn(buttonVariants({ size: "lg" }), "h-11 px-5 text-base")}>
+          {resume.kind === "start" ? "Start learning" : "Continue"}
+        </Link>
+        <Link href="/lessons" className={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-11 px-5 text-base")}>
+          All lessons
+        </Link>
+      </div>
+      <span className="text-sm text-muted-foreground">
+        Lesson {resume.lessonNumber}: {resume.lesson.title}
+        {resume.kind === "in-progress"
+          ? ` · ${resume.remaining} ${resume.remaining === 1 ? "question" : "questions"} left`
+          : ""}
+      </span>
+    </div>
+  );
+}
+
 export default function Home() {
   return (
     <main className="mx-auto flex w-full max-w-page flex-1 flex-col gap-section px-gutter py-section">
@@ -43,12 +106,9 @@ export default function Home() {
           Abugida is a free website for learning Amharic, made for people growing up away from Ethiopia. It starts
           with the fidel, the script Amharic is written in.
         </p>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Link href="/signup" className={cn(buttonVariants({ size: "lg" }), "h-11 px-5 text-base")}>
-            Start learning
-          </Link>
-          <span className="text-sm text-muted-foreground">Free, with no ads.</span>
-        </div>
+        <Suspense fallback={<LoggedOutCta />}>
+          <HomeCta />
+        </Suspense>
       </section>
 
       <section aria-labelledby="how-it-works">

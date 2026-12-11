@@ -1,12 +1,13 @@
 import "server-only";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { cache } from "react";
 import type { Db, Tx } from "@/db";
 import { getDb } from "@/db";
-import { character, characterProgress, contrastGroup, fidelFamily, lesson, lessonCharacter, lessonResult } from "@/db/schema";
+import { character, characterProgress, contrastGroup, fidelFamily, lesson, lessonCharacter, lessonResult, testSession } from "@/db/schema";
 import { getSession } from "@/lib/auth/server";
 import { toFidelOrder, type Character, type Content, type Lesson } from "./content";
-import { lessonStatuses, type LessonStatus, type Progress } from "./engine";
+import { lessonStatuses, resumeTarget, type LessonStatus, type Progress, type ResumeTarget } from "./engine";
+import { toView, type QuestionView } from "./view";
 
 /* Server-side reads for the Fidel course. Content is small (231 characters, a few lessons), so it
    is loaded whole per request and handed to the pure engine. */
@@ -56,6 +57,41 @@ export async function loadCompleted(userId: string, db: Db | Tx = getDb()): Prom
     .from(lessonResult)
     .where(eq(lessonResult.userId, userId));
   return new Set(rows.filter((r) => r.completedAt).map((r) => r.lessonId));
+}
+
+type OpenTestSession = {
+  id: string;
+  lessonId: string;
+  step: number;
+  question: QuestionView;
+  remaining: number;
+};
+
+/** The learner's single unfinished Test session (if any), mapped to a safe view without answers. */
+export async function loadOpenTestSession(userId: string, db: Db | Tx = getDb()): Promise<OpenTestSession | null> {
+  const [row] = await db
+    .select({ id: testSession.id, lessonId: testSession.lessonId, state: testSession.state })
+    .from(testSession)
+    .where(and(eq(testSession.userId, userId), isNull(testSession.finishedAt)))
+    .limit(1);
+  const head = row?.state.session.queue[0];
+  if (!row || !head) return null;
+  return {
+    id: row.id,
+    lessonId: row.lessonId,
+    step: row.state.step,
+    question: toView(head, row.state.romanizations),
+    remaining: row.state.session.queue.length,
+  };
+}
+
+export async function loadResumeTarget(userId: string, db: Db = getDb()): Promise<ResumeTarget> {
+  const [content, completed, openTest] = await Promise.all([
+    loadContent(db),
+    loadCompleted(userId, db),
+    loadOpenTestSession(userId, db),
+  ]);
+  return resumeTarget(content, completed, openTest);
 }
 
 type Viewer = { id: string; email: string; isAdmin: boolean };

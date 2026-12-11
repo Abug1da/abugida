@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { nextPublishedLessonId, OPTION_COUNT, validateCourse, type Content } from './content.ts'
-import { createSession, finishSession, lessonStatuses, submit, type Session } from './engine.ts'
+import { createSession, finishSession, lessonStatuses, resumeTarget, submit, type Session } from './engine.ts'
 import { seedContent } from './seed/index.ts'
 
 function seeded(seed: number) {
@@ -142,4 +142,73 @@ test('flow: grading uses the lesson as it was when the session started', () => {
   const session = answerAll(createSession(c, c.lessons[0], {}, seeded(3)), () => true)
   c.lessons[0].characterIds = c.lessons[0].characterIds.slice(0, 1) // edited mid-session
   assert.equal(finishSession(session, {}).score, 1)
+})
+
+test('resumeTarget: brand-new user starts at the first published lesson', () => {
+  const res = resumeTarget(content, new Set())
+  assert.equal(res.kind, 'start')
+  assert.equal(res.lesson.id, content.lessons[0].id)
+  assert.equal(res.lessonNumber, 1)
+
+  // Completed draft/unknown IDs don't misclassify a brand-new user as caught up.
+  const withDraft = clone(content)
+  withDraft.lessons[0].status = 'draft'
+  const resWithDraft = resumeTarget(withDraft, new Set([withDraft.lessons[0].id, 'deleted-lesson']))
+  assert.equal(resWithDraft.kind, 'start')
+  assert.equal(resWithDraft.lesson.id, withDraft.lessons[1].id)
+  assert.equal(resWithDraft.lessonNumber, 1)
+})
+
+test('resumeTarget: returns in-progress lesson when an accessible open test exists', () => {
+  const [l1, l2] = content.lessons
+  const res = resumeTarget(content, new Set([l1.id]), { lessonId: l2.id, remaining: 7 })
+  assert.equal(res.kind, 'in-progress')
+  assert.equal(res.lesson.id, l2.id)
+  assert.equal(res.lessonNumber, 2)
+  assert.equal(res.remaining, 7)
+
+  // Retaking an already-complete lesson mid-test also resumes that lesson.
+  const allDone = new Set(content.lessons.map((l) => l.id))
+  const retake = resumeTarget(content, allDone, { lessonId: l1.id, remaining: 3 })
+  assert.equal(retake.kind, 'in-progress')
+  assert.equal(retake.lesson.id, l1.id)
+  assert.equal(retake.lessonNumber, 1)
+  assert.equal(retake.remaining, 3)
+})
+
+test('resumeTarget: ignores inaccessible, unknown, or empty open test sessions', () => {
+  const [l1, l2, l3] = content.lessons
+
+  // Locked lesson open test falls back to next unlocked.
+  const locked = resumeTarget(content, new Set([l1.id]), { lessonId: l3.id, remaining: 5 })
+  assert.equal(locked.kind, 'next')
+  assert.equal(locked.lesson.id, l2.id)
+  assert.equal(locked.lessonNumber, 2)
+
+  // Draft lesson open test falls back to next unlocked.
+  const withDraft = clone(content)
+  withDraft.lessons[1].status = 'draft'
+  const draft = resumeTarget(withDraft, new Set([l1.id]), { lessonId: l2.id, remaining: 5 })
+  assert.equal(draft.kind, 'next')
+  assert.equal(draft.lesson.id, l3.id)
+  assert.equal(draft.lessonNumber, 2) // 2nd published lesson
+
+  // Unknown lesson ID or 0 remaining falls back.
+  assert.equal(resumeTarget(content, new Set(), { lessonId: 'missing', remaining: 4 }).kind, 'start')
+  assert.equal(resumeTarget(content, new Set(), { lessonId: l1.id, remaining: 0 }).kind, 'start')
+})
+
+test('resumeTarget: caught-up user gets next unlocked lesson; all-complete and empty courses handled', () => {
+  const [l1, l2, l3] = content.lessons
+  const caughtUp = resumeTarget(content, new Set([l1.id, l2.id]))
+  assert.equal(caughtUp.kind, 'next')
+  assert.equal(caughtUp.lesson.id, l3.id)
+  assert.equal(caughtUp.lessonNumber, 3)
+
+  const allDone = new Set(content.lessons.map((l) => l.id))
+  assert.deepEqual(resumeTarget(content, allDone), { kind: 'all-complete' })
+
+  const noPublished = clone(content)
+  for (const l of noPublished.lessons) l.status = 'draft'
+  assert.deepEqual(resumeTarget(noPublished, new Set()), { kind: 'none' })
 })

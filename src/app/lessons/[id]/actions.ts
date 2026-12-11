@@ -11,7 +11,7 @@ import { romanizationsFor, toView, type AnswerResult, type QuestionView } from "
 
 type Start =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number; resumed: boolean }
-  | { ok: false; error: string };
+  | { ok: false; reason: "error" | "conflict"; error: string };
 
 type Resume =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number }
@@ -61,10 +61,10 @@ export async function startTest(
   options?: { restart?: boolean; expectedSessionId?: string },
 ): Promise<Start> {
   const viewer = await getViewer();
-  if (!viewer) return { ok: false, error: "Log in to take the test." };
+  if (!viewer) return { ok: false, reason: "error", error: "Log in to take the test." };
   const access = await lessonAccess(viewer, lessonId);
-  if (!access.ok) return { ok: false, error: "This lesson isn't available yet." };
-  if (access.status === "preview") return { ok: false, error: "Previews don't record tests." };
+  if (!access.ok) return { ok: false, reason: "error", error: "This lesson isn't available yet." };
+  if (access.status === "preview") return { ok: false, reason: "error", error: "Previews don't record tests." };
 
   const started = await getDb().transaction(async (tx) => {
     // One open Test per learner: starting a new one abandons the old. The per-user lock makes two
@@ -87,7 +87,7 @@ export async function startTest(
     );
 
     if (plan.action === "conflict") {
-      return { ok: false as const, error: plan.error };
+      return { ok: false as const, reason: "conflict" as const, error: plan.error };
     }
 
     if (plan.action === "resume" && existing && head) {

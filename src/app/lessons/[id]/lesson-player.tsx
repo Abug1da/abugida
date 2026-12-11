@@ -79,7 +79,6 @@ export function LessonPlayer(props: {
 
   const beginTest = () => {
     activeRun.current++;
-    pendingRestartSessionId.current = null;
     setResumedMidTest(false);
     setStep("test");
     setTestMode({ kind: "start" });
@@ -87,8 +86,12 @@ export function LessonPlayer(props: {
   };
 
   const retryTest = () => {
+    // Retry an explicit Start over with the original session guard.
+    if (pendingRestartSessionId.current) {
+      beginTest();
+      return;
+    }
     activeRun.current++;
-    pendingRestartSessionId.current = null;
     setResumedMidTest(false);
     setTestMode({ kind: "resume" });
     setRun((r) => r + 1);
@@ -104,8 +107,8 @@ export function LessonPlayer(props: {
     setRun((r) => r + 1);
   };
 
-  // Automatic mount/restore, tab switches, Practice handoff, and retries all call read-only
-  // `resumeTest` first; only the start screen's "Take the test" button and "Start over" call `startTest`.
+  // Automatic mount/restore, tab switches, Practice handoff, and ordinary retries use read-only
+  // `resumeTest`. Only an explicit start or a pending Start over request calls `startTest`.
   const runTest = async (): Promise<QuizStart> => {
     const token = ++activeRun.current;
     if (testMode.kind === "resume") {
@@ -135,15 +138,18 @@ export function LessonPlayer(props: {
     }
 
     const expectedSessionId = pendingRestartSessionId.current;
-    pendingRestartSessionId.current = null;
     const started = expectedSessionId
       ? await startTest(props.lessonId, { restart: true, expectedSessionId })
       : await startTest(props.lessonId);
     if (!started.ok) {
-      if (activeRun.current === token) activeSessionId.current = null;
+      if (activeRun.current === token) {
+        activeSessionId.current = null;
+        if (started.reason === "conflict") pendingRestartSessionId.current = null;
+      }
       throw new Error(started.error);
     }
     if (activeRun.current === token) {
+      pendingRestartSessionId.current = null;
       activeSessionId.current = started.sessionId;
       setResumedMidTest(started.resumed && started.step > 0);
     }

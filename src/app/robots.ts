@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { isProductionEnvironment } from "@/lib/env";
+import { getSiteUrl, isProductionEnvironment } from "../lib/env.ts";
 
 // Evaluate at request time so the same build serves the right policy in every environment.
 export const dynamic = "force-dynamic";
@@ -20,5 +20,6 @@ export default function robots(): MetadataRoute.Robots {
       allow: "/",
       disallow: ["/api/", "/account", "/lessons", "/reset-password", "/email-confirmed"],
     },
+    sitemap: `${getSiteUrl()}/sitemap.xml`,
   };
 }

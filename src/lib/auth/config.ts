@@ -2,39 +2,53 @@ import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
-import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../../db/schema.ts";
 import { type Email, sendEmail } from "../email/send.ts";
 import { resetPassword, verifyEmail } from "../email/templates.ts";
 import { assertSignUpTermsAccepted, stampTermsAcceptedAt, TERMS_ACCEPTED_AT_FIELD } from "./consent.ts";
+import { type EmailSendStore, hashCanonicalEmail, sendLimitedEmail } from "./email-canonical.ts";
+import { createPostgresLoginBackoffStore, loginBackoffPlugin } from "./login-backoff.ts";
 import { passwordPolicyPlugin } from "./password-policy.ts";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "./password-rules.ts";
 
-const EMAILS_PER_HOUR = 3;
+export const AUTH_RATE_LIMIT_RULES = {
+  "/sign-in/email": { window: 60, max: 5 },
+  "/reset-password": { window: 15 * 60, max: 5 },
+  "/change-password": { window: 60, max: 3 },
+  "/delete-user": { window: 60, max: 3 },
+  "/request-password-reset": { window: 15 * 60, max: 3 },
+  "/send-verification-email": { window: 15 * 60, max: 3 },
+  "/sign-up/email": { window: 15 * 60, max: 5 },
+} as const;
 
 export function createAuth(db: PostgresJsDatabase<typeof schema>) {
-  // Better Auth rate-limits these endpoints per IP; this also caps each address, so nobody can
-  // flood one inbox (or burn the provider's daily quota) from many IPs. Runs in the background so
-  // the response time never hints at whether an account exists.
-  function sendLimited(userId: string, kind: "verify" | "reset", email: Email) {
-    const emailHash = createHash("sha256").update(email.to.trim().toLowerCase()).digest("hex");
-    void (async () => {
-      // Count and record under a per-address lock, so a burst of parallel requests can't all
+  const loginBackoffStore = createPostgresLoginBackoffStore(db);
+  const emailSendStore: EmailSendStore = {
+    async recordIfUnderCap(emailHash, kind, cap) {
+      // Count and record under a per-inbox lock, so a burst of parallel requests can't all
       // see "under the cap". The send happens after commit.
-      const allowed = await db.transaction(async (tx) => {
+      return db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${emailHash}))`);
         const [{ sent }] = await tx.execute<{ sent: number }>(
           sql`select count(*)::int as sent from email_send where email_hash = ${emailHash} and sent_at > now() - interval '1 hour'`,
         );
-        if (sent >= EMAILS_PER_HOUR) return false;
+        if (sent >= cap) return false;
         await tx.insert(schema.emailSend).values({ emailHash, kind });
         return true;
       });
-      if (!allowed) return console.warn(`email: ${kind} for ${userId} skipped, hourly cap reached`);
-      await sendEmail(email);
-    })().catch((error) => console.error(`email: ${kind} for ${userId} failed`, error));
+    },
+  };
+
+  // Better Auth rate-limits email-sending endpoints per IP; this also caps each canonicalized
+  // inbox across all IPs (while still delivering to the exact address typed) so nobody can flood
+  // one inbox or burn the provider's daily quota. Runs in the background so the response time
+  // never hints at whether an account exists.
+  function sendLimited(userId: string, kind: "verify" | "reset", email: Email) {
+    void sendLimitedEmail(emailSendStore, sendEmail, userId, kind, email).catch((error) =>
+      console.error(`email: ${kind} for ${userId} failed`, error),
+    );
   }
 
   return betterAuth({
@@ -53,9 +67,10 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       sendResetPassword: async ({ user, url }) => sendLimited(user.id, "reset", resetPassword(user.email, url)),
       resetPasswordTokenExpiresIn: 60 * 60,
       revokeSessionsOnPasswordReset: true,
-      // Following a reset link proves the inbox is theirs.
+      // Following a reset link proves the inbox is theirs; also clear any login backoff.
       onPasswordReset: async ({ user }) => {
         await db.update(schema.user).set({ emailVerified: true }).where(eq(schema.user.id, user.id));
+        await loginBackoffStore.clear(hashCanonicalEmail(user.email));
       },
     },
     emailVerification: {
@@ -79,15 +94,12 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         },
       },
     },
-    // Counters live in Postgres so they survive restarts and replicas.
+    // Per-IP counters live in Postgres so they survive restarts and replicas. Explicit rules cover
+    // sign-in, password reset/change, account deletion, and email-sending endpoints; per-account
+    // failed-login backoff across IPs is enforced by loginBackoffPlugin below.
     rateLimit: {
       storage: "database",
-      customRules: {
-        "/delete-user": { window: 60, max: 3 },
-        "/request-password-reset": { window: 15 * 60, max: 3 },
-        "/send-verification-email": { window: 15 * 60, max: 3 },
-        "/sign-up/email": { window: 15 * 60, max: 5 },
-      },
+      customRules: AUTH_RATE_LIMIT_RULES,
     },
     // Railway's edge overwrites X-Real-IP with the client IP (from CF-Connecting-IP when Cloudflare
     // proxies in front). Re-check after the first deploy that it isn't a proxy address.
@@ -110,7 +122,7 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         },
       },
     },
-    plugins: [passwordPolicyPlugin(), nextCookies()],
+    plugins: [passwordPolicyPlugin(), loginBackoffPlugin(loginBackoffStore), nextCookies()],
   });
 }
 

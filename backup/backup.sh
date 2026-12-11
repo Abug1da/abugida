@@ -4,8 +4,9 @@
 # bucket deletes dumps after 31 days and locks them for 30, so no dump is ever deleted here.
 # Before dumping, it prunes data the privacy policy says we don't keep: expired sessions (they hold
 # an IP address and browser name) and rate-limit counters older than a day (keyed by IP). The
-# session, rate_limit, email_send and verification tables are left out of the dump, so backups hold
-# no IPs or live reset links; after a restore everyone signs in again and asks for new links.
+# session, rate_limit, email_send, login_backoff and verification tables are left out of the dump,
+# so backups hold no IPs or live reset links; after a restore everyone signs in again and asks for
+# new links.
 # healthchecks.io is pinged at start, success and failure; it emails if a night is missed.
 set -eu
 export PGTZ=UTC # the timestamp columns hold UTC, so compare them with now() in UTC
@@ -24,10 +25,11 @@ psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "
   delete from rate_limit where last_request < (extract(epoch from now()) * 1000)::bigint - 86400000; -- longest window is 15 min
   delete from deleted_user where deleted_at < now() - interval '32 days';
   delete from email_send where sent_at < now() - interval '1 day';
+  delete from login_backoff where updated_at < now() - interval '1 day';
   delete from verification where expires_at < now();
 " || fail "prune"
 
-pg_dump --format=custom --no-owner --no-privileges --exclude-table-data=session --exclude-table-data=rate_limit --exclude-table-data=email_send --exclude-table-data=verification --dbname="$DATABASE_URL" --file="$file" || fail "pg_dump"
+pg_dump --format=custom --no-owner --no-privileges --exclude-table-data=session --exclude-table-data=rate_limit --exclude-table-data=email_send --exclude-table-data=login_backoff --exclude-table-data=verification --dbname="$DATABASE_URL" --file="$file" || fail "pg_dump"
 size=$(wc -c < "$file")
 
 curl -fsS --retry 3 \

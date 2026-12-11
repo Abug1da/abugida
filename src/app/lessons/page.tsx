@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getViewer, loadCompleted, loadContent } from "@/lib/fidel/data";
-import { lessonStatuses } from "@/lib/fidel/engine";
+import { buttonVariants } from "@/components/ui/button";
+import { getViewer, loadCompleted, loadContent, loadOpenTestSession } from "@/lib/fidel/data";
+import { lessonStatuses, resumeTarget } from "@/lib/fidel/engine";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Lessons" };
 
@@ -13,8 +15,13 @@ export default async function Page() {
   const viewer = await getViewer();
   if (!viewer) redirect("/login");
 
-  const content = await loadContent();
-  const statuses = lessonStatuses(content, await loadCompleted(viewer.id));
+  const [content, completed, openTest] = await Promise.all([
+    loadContent(),
+    loadCompleted(viewer.id),
+    loadOpenTestSession(viewer.id),
+  ]);
+  const statuses = lessonStatuses(content, completed);
+  const resume = resumeTarget(content, completed, openTest);
   const lessons = content.lessons.filter((l) => l.status === "published" || viewer.isAdmin);
 
   return (
@@ -25,13 +32,52 @@ export default async function Page() {
           Learn the Amharic alphabet a few rows at a time. Pass each lesson&apos;s test to unlock the next.
         </p>
       </div>
+      {resume.kind !== "none" && (
+        <section
+          aria-label="Continue learning"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5"
+        >
+          {resume.kind === "all-complete" ? (
+            <div className="flex flex-col gap-1">
+              <span className="text-sm font-medium text-primary">All caught up</span>
+              <p className="text-sm text-muted-foreground">
+                You&apos;ve finished every lesson. Revisit any lesson below to practice.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="text-sm font-medium text-primary">
+                  {resume.kind === "in-progress"
+                    ? `In progress · Lesson ${resume.lessonNumber}`
+                    : resume.kind === "next"
+                      ? `Up next · Lesson ${resume.lessonNumber}`
+                      : `Lesson ${resume.lessonNumber}`}
+                </span>
+                <span className="text-lg font-semibold">{resume.lesson.title}</span>
+                <span className="text-sm text-muted-foreground">
+                  {resume.kind === "in-progress"
+                    ? `${resume.remaining} ${resume.remaining === 1 ? "question" : "questions"} left in your test.`
+                    : resume.kind === "next"
+                      ? "Pick up where you left off."
+                      : "Start with your first lesson."}
+                </span>
+              </div>
+              <Link href={`/lessons/${resume.lesson.id}`} className={buttonVariants()}>
+                {resume.kind === "start" ? "Start learning" : "Continue"}
+              </Link>
+            </>
+          )}
+        </section>
+      )}
       <ol className="flex flex-col gap-3">
         {lessons.map((l, i) => {
           const status = statuses[l.id];
+          const inProgress = resume.kind === "in-progress" && resume.lesson.id === l.id;
           const open = status !== "locked" || viewer.isAdmin;
           const sample = l.characterIds.slice(0, 6).join(" ");
           const body = (
-            <div className="flex items-center justify-between gap-4 rounded-xl border p-4">
+            <div className={cn("flex items-center justify-between gap-4 rounded-xl border p-4", inProgress && "border-primary")}>
               <div className="flex min-w-0 flex-col gap-1">
                 <span className="text-sm text-muted-foreground">Lesson {i + 1}</span>
                 <span className="font-semibold">{l.title}</span>
@@ -39,8 +85,8 @@ export default async function Page() {
                   {sample}
                 </span>
               </div>
-              <span className="shrink-0 text-sm text-muted-foreground">
-                {l.status === "draft" ? "Draft" : status ? LABEL[status] : ""}
+              <span className={cn("shrink-0 text-sm", inProgress ? "font-medium text-primary" : "text-muted-foreground")}>
+                {l.status === "draft" ? "Draft" : inProgress ? "In progress" : status ? LABEL[status] : ""}
               </span>
             </div>
           );

@@ -133,3 +133,18 @@ test("schema: user table exposes role (default learner) and terms_accepted_at", 
   const termsCol = cfg.columns.find((c) => c.name === "terms_accepted_at");
   assert.ok(termsCol, "user.terms_accepted_at must exist (generated via bun run auth:generate)");
 });
+
+test("schema: login_backoff keys by email_hash PK and indexes updated_at for pruning", () => {
+  const cfg = getTableConfig(schema.loginBackoff);
+  const colNames = cfg.columns.map((c) => c.name);
+  assert.deepEqual(colNames, ["email_hash", "failures", "locked_until", "updated_at"]);
+
+  const hashCol = cfg.columns.find((c) => c.name === "email_hash");
+  assert.equal(hashCol?.primary, true, "login_backoff.email_hash must be primary key");
+
+  const hasUpdatedIdx = cfg.indexes.some((idx) => {
+    const cols = idx.config.columns.map((c) => ("name" in c ? c.name : ""));
+    return !idx.config.unique && cols.join(",") === "updated_at";
+  });
+  assert.ok(hasUpdatedIdx, "login_backoff must index updated_at for nightly pruning");
+});

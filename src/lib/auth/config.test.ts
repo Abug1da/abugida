@@ -22,9 +22,11 @@ test("createAuth: role is an immutable additionalField defaulting to learner, wi
   assert.ok(!pluginIds.includes("admin"), "Better Auth admin plugin must not be enabled");
 });
 
-test("createAuth: nextCookies stays last in plugins", () => {
+test("createAuth: nextCookies stays last in plugins and login-backoff is registered", () => {
   const plugins = auth.options.plugins ?? [];
   assert.ok(plugins.length > 0, "expected plugins to be configured");
+  const pluginIds = plugins.map((p) => p.id);
+  assert.ok(pluginIds.includes("login-backoff"), "login-backoff plugin must be enabled");
   assert.equal(plugins.at(-1)?.id, "next-cookies", "nextCookies must remain the last Better Auth plugin");
 });
 
@@ -36,9 +38,13 @@ test("createAuth: preserves sign-up enumeration, session revocation, self-serve 
 
   assert.equal(auth.options.rateLimit?.storage, "database");
   const customRules = auth.options.rateLimit?.customRules ?? {};
-  for (const path of ["/delete-user", "/request-password-reset", "/send-verification-email", "/sign-up/email"] as const) {
-    assert.ok(customRules[path], `rate limit rule missing for ${path}`);
-  }
+  assert.deepEqual(customRules["/sign-in/email"], { window: 60, max: 5 });
+  assert.deepEqual(customRules["/reset-password"], { window: 15 * 60, max: 5 });
+  assert.deepEqual(customRules["/change-password"], { window: 60, max: 3 });
+  assert.deepEqual(customRules["/delete-user"], { window: 60, max: 3 });
+  assert.deepEqual(customRules["/request-password-reset"], { window: 15 * 60, max: 3 });
+  assert.deepEqual(customRules["/send-verification-email"], { window: 15 * 60, max: 3 });
+  assert.deepEqual(customRules["/sign-up/email"], { window: 15 * 60, max: 5 });
 
   assert.deepEqual(auth.options.advanced?.ipAddress?.ipAddressHeaders, ["x-real-ip"]);
 });

@@ -6,6 +6,7 @@ import { AUTH_RATE_LIMIT_RULES } from "./config.ts";
 import {
   computeBackoffDelaySeconds,
   computeNextBackoffState,
+  hashAccountEmail,
   LOGIN_BACKOFF_BASE_SECONDS,
   LOGIN_BACKOFF_ERROR_MESSAGE,
   LOGIN_BACKOFF_FREE_FAILURES,
@@ -79,6 +80,18 @@ function authPost(path: string, body: Record<string, unknown>, ip: string) {
   });
 }
 
+test("hashAccountEmail: normalizes case and whitespace while keeping distinct Better Auth accounts separate", () => {
+  const base = hashAccountEmail("alice@gmail.com");
+  assert.match(base, /^[0-9a-f]{64}$/);
+  assert.equal(base.includes("alice"), false);
+
+  assert.equal(hashAccountEmail("  ALICE@GMAIL.COM  "), base);
+  // Distinct Better Auth accounts must not share a login-backoff bucket.
+  assert.notEqual(hashAccountEmail("alice+x@gmail.com"), base);
+  assert.notEqual(hashAccountEmail("a.lice@gmail.com"), base);
+  assert.notEqual(hashAccountEmail("alice@googlemail.com"), base);
+});
+
 test("computeBackoffDelaySeconds and computeNextBackoffState: exponential schedule with cap and idle reset", () => {
   for (let i = 1; i < LOGIN_BACKOFF_FREE_FAILURES; i++) {
     assert.equal(computeBackoffDelaySeconds(i), 0);
@@ -89,9 +102,12 @@ test("computeBackoffDelaySeconds and computeNextBackoffState: exponential schedu
   assert.equal(computeBackoffDelaySeconds(8), 240);
   assert.equal(computeBackoffDelaySeconds(9), 480);
   assert.equal(computeBackoffDelaySeconds(10), LOGIN_BACKOFF_MAX_SECONDS); // 900s cap
-  assert.equal(computeBackoffDelaySeconds(20), LOGIN_BACKOFF_MAX_SECONDS);
+  assert.equal(computeBackoffDelaySeconds(10_000), LOGIN_BACKOFF_MAX_SECONDS);
 
   const start = new Date("2026-12-11T12:00:00.000Z");
+  const first = computeNextBackoffState(null, start);
+  assert.deepEqual(first, { failures: 1, lockedUntil: null, updatedAt: start });
+
   const fourth = computeNextBackoffState({ failures: 3, updatedAt: start }, new Date(start.getTime() + 1_000));
   assert.equal(fourth.failures, 4);
   assert.equal(fourth.lockedUntil, null);
@@ -171,7 +187,7 @@ test("IP rate limit: /reset-password (5 per 15m) and /change-password (3 per 60s
   assert.equal(changeFourth.status, 429);
 });
 
-test("per-account backoff: throttles failures across different IPs and Gmail aliases without leaking account existence or storing raw emails", async () => {
+test("per-account backoff: throttles failures across different IPs and case variants without leaking account existence or storing raw emails", async () => {
   let clockMs = Date.parse("2026-12-11T12:00:00.000Z");
   const { auth, backoff } = makeAuth({ enableIpRateLimit: true, now: () => new Date(clockMs) });
 
@@ -185,24 +201,24 @@ test("per-account backoff: throttles failures across different IPs and Gmail ali
   );
   assert.equal(signUpRes.status, 200);
 
-  // Send 5 wrong logins across 5 different IPs and canonicalized Gmail aliases.
-  const aliases = [
+  // Send 5 wrong logins across 5 different IPs and case variants for the same account.
+  const variants = [
     "alice@gmail.com",
-    "a.lice+1@gmail.com",
-    "ALICE+2@googlemail.com",
-    "a.l.i.c.e@gmail.com",
-    "alice+3@gmail.com",
+    "ALICE@gmail.com",
+    "Alice@Gmail.COM",
+    "alice@GMAIL.com",
+    "aLiCe@gMaIl.CoM",
   ];
-  for (let i = 0; i < aliases.length; i++) {
+  for (let i = 0; i < variants.length; i++) {
     const res = await auth.handler(
-      authPost("/sign-in/email", { email: aliases[i], password: "wrong-password-123" }, `203.0.113.${i + 1}`),
+      authPost("/sign-in/email", { email: variants[i], password: "wrong-password-123" }, `203.0.113.${i + 1}`),
     );
     assert.equal(res.status, 401);
   }
 
-  // 6th attempt from a brand-new IP and another alias is throttled with 429.
+  // 6th attempt from a brand-new IP is throttled with 429.
   const lockedExisting = await auth.handler(
-    authPost("/sign-in/email", { email: "a.l.i.c.e+4@googlemail.com", password: validPassword }, "203.0.113.6"),
+    authPost("/sign-in/email", { email: "alice@gmail.com", password: validPassword }, "203.0.113.6"),
   );
   assert.equal(lockedExisting.status, 429);
   assert.equal(lockedExisting.headers.get("retry-after"), "30");
@@ -224,7 +240,7 @@ test("per-account backoff: throttles failures across different IPs and Gmail ali
   assert.equal(lockedGhost.headers.get("retry-after"), "30");
   assert.deepEqual(await lockedGhost.json(), existingBody);
 
-  // Store holds only 2 hashed keys (one for alice@gmail.com aliases, one for ghost@example.com) and zero raw emails.
+  // Store holds only 2 hashed keys (one for alice@gmail.com, one for ghost@example.com) and zero raw emails.
   assert.equal(backoff.records.size, 2);
   for (const key of backoff.records.keys()) {
     assert.match(key, /^[0-9a-f]{64}$/);
@@ -263,6 +279,50 @@ test("per-account backoff: throttles failures across different IPs and Gmail ali
     authPost("/sign-in/email", { email: "alice@gmail.com", password: "wrong-password-123" }, "203.0.113.11"),
   );
   assert.equal(secondFreshFail.status, 401);
+});
+
+test("per-account backoff: successful sign-in on an alias account does not clear the victim's failure counter", async () => {
+  const clockMs = Date.parse("2026-12-11T13:00:00.000Z");
+  const { auth } = makeAuth({ enableIpRateLimit: true, now: () => new Date(clockMs) });
+
+  const victimPassword = "victim-unique-passphrase-2026!";
+  const aliasPassword = "alias-unique-passphrase-2026!";
+
+  const signUpVictim = await auth.handler(
+    authPost("/sign-up/email", { name: "", email: "victim@gmail.com", password: victimPassword }, "203.0.113.110"),
+  );
+  assert.equal(signUpVictim.status, 200);
+
+  const signUpAlias = await auth.handler(
+    authPost("/sign-up/email", { name: "", email: "victim+x@gmail.com", password: aliasPassword }, "203.0.113.111"),
+  );
+  assert.equal(signUpAlias.status, 200);
+
+  // 4 failures on the victim across different IPs.
+  for (let i = 1; i <= 4; i++) {
+    const res = await auth.handler(
+      authPost("/sign-in/email", { email: "victim@gmail.com", password: "wrong-password-123" }, `203.0.113.${120 + i}`),
+    );
+    assert.equal(res.status, 401);
+  }
+
+  // Successful login on the distinct alias account must not clear victim@gmail.com's counter.
+  const aliasLogin = await auth.handler(
+    authPost("/sign-in/email", { email: "victim+x@gmail.com", password: aliasPassword }, "203.0.113.130"),
+  );
+  assert.equal(aliasLogin.status, 200);
+
+  // Victim's 5th failure still reaches the threshold and locks out the 6th attempt.
+  const fifthFail = await auth.handler(
+    authPost("/sign-in/email", { email: "victim@gmail.com", password: "wrong-password-123" }, "203.0.113.131"),
+  );
+  assert.equal(fifthFail.status, 401);
+
+  const locked = await auth.handler(
+    authPost("/sign-in/email", { email: "victim@gmail.com", password: victimPassword }, "203.0.113.132"),
+  );
+  assert.equal(locked.status, 429);
+  assert.equal(locked.headers.get("retry-after"), "30");
 });
 
 test("per-account backoff: ignores malformed email BAD_REQUEST responses", async () => {

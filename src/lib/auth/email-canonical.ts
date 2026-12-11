@@ -10,7 +10,7 @@ export interface EmailSendStore {
 }
 
 /**
- * Canonicalizes an email address for rate-limiting and per-inbox cap keys:
+ * Canonicalizes an email address for the per-inbox email cap key:
  * - trims whitespace and lowercases
  * - strips `+tag` subaddressing from the local part
  * - maps `googlemail.com` to `gmail.com`

@@ -20,14 +20,18 @@ ping /start
 stamp=$(date -u +%Y-%m-%dT%H-%M-%SZ)
 file="/tmp/abugida-$stamp.dump"
 
-psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "
+psql --dbname="$DATABASE_URL" -v ON_ERROR_STOP=1 -q <<'SQL' || fail "prune"
   delete from session where expires_at < now();
   delete from rate_limit where last_request < (extract(epoch from now()) * 1000)::bigint - 86400000; -- longest window is 15 min
   delete from deleted_user where deleted_at < now() - interval '32 days';
   delete from email_send where sent_at < now() - interval '1 day';
-  delete from login_backoff where updated_at < now() - interval '1 day';
+  do $$ begin
+    if to_regclass('public.login_backoff') is not null then
+      delete from login_backoff where updated_at < now() - interval '1 day';
+    end if;
+  end $$;
   delete from verification where expires_at < now();
-" || fail "prune"
+SQL
 
 pg_dump --format=custom --no-owner --no-privileges --exclude-table-data=session --exclude-table-data=rate_limit --exclude-table-data=email_send --exclude-table-data=login_backoff --exclude-table-data=verification --dbname="$DATABASE_URL" --file="$file" || fail "pg_dump"
 size=$(wc -c < "$file")

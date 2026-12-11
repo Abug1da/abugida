@@ -8,8 +8,8 @@ import * as schema from "../../db/schema.ts";
 import { type Email, sendEmail } from "../email/send.ts";
 import { resetPassword, verifyEmail } from "../email/templates.ts";
 import { assertSignUpTermsAccepted, stampTermsAcceptedAt, TERMS_ACCEPTED_AT_FIELD } from "./consent.ts";
-import { type EmailSendStore, hashCanonicalEmail, sendLimitedEmail } from "./email-canonical.ts";
-import { createPostgresLoginBackoffStore, loginBackoffPlugin } from "./login-backoff.ts";
+import { type EmailSendStore, sendLimitedEmail } from "./email-canonical.ts";
+import { createPostgresLoginBackoffStore, hashAccountEmail, loginBackoffPlugin } from "./login-backoff.ts";
 import { passwordPolicyPlugin } from "./password-policy.ts";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "./password-rules.ts";
 
@@ -70,7 +70,7 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       // Following a reset link proves the inbox is theirs; also clear any login backoff.
       onPasswordReset: async ({ user }) => {
         await db.update(schema.user).set({ emailVerified: true }).where(eq(schema.user.id, user.id));
-        await loginBackoffStore.clear(hashCanonicalEmail(user.email));
+        await loginBackoffStore.clear(hashAccountEmail(user.email));
       },
     },
     emailVerification: {

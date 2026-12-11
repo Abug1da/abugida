@@ -23,8 +23,8 @@ export const emailSend = pgTable(
 );
 
 // Per-account failed-login backoff so password guesses spread across many IPs still get throttled.
-// Keyed by a SHA-256 of the canonicalized email (never raw emails). Reset on successful sign-in or
-// password reset; pruned nightly after a day and left out of backups.
+// Keyed by a SHA-256 of the trimmed, lowercased account email (never raw emails). Reset on
+// successful sign-in or password reset; pruned nightly after a day and left out of backups.
 export const loginBackoff = pgTable(
   "login_backoff",
   {

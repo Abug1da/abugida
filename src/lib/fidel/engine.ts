@@ -234,7 +234,7 @@ export function planTestStart(existing: OpenSessionRef | null, req: StartTestReq
       error:
         existing.lessonId === req.lessonId
           ? 'A newer test for this lesson is already open in another tab. Select Try again to load it.'
-          : 'A newer test is already open in another tab for another lesson. Switch to that tab to finish it, or select Try again to start a new test here.',
+          : 'A newer test is already open in another tab for another lesson. Switch to that tab to finish it, or select Try again to continue.',
     }
   }
 

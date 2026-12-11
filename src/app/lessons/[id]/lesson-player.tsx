@@ -43,7 +43,6 @@ export function LessonPlayer(props: {
   const [resumedMidTest, setResumedMidTest] = useState(false);
   const activeSessionId = useRef<string | null>(null);
   const pendingRestartSessionId = useRef<string | null>(null);
-  const testCompleted = useRef(false);
   const activeRun = useRef(0);
 
   // If the browser restores this page from bfcache while mid-test, re-read the live server
@@ -53,7 +52,6 @@ export function LessonPlayer(props: {
       if (event.persisted && step === "test" && activeSessionId.current) {
         activeRun.current++;
         pendingRestartSessionId.current = null;
-        testCompleted.current = false;
         setResumedMidTest(false);
         setTestMode({ kind: "resume" });
         setRun((r) => r + 1);
@@ -69,7 +67,6 @@ export function LessonPlayer(props: {
       activeRun.current++;
       activeSessionId.current = null;
       pendingRestartSessionId.current = null;
-      testCompleted.current = false;
       setResumedMidTest(false);
     }
     if (next === "test") {
@@ -83,7 +80,6 @@ export function LessonPlayer(props: {
   const beginTest = () => {
     activeRun.current++;
     pendingRestartSessionId.current = null;
-    testCompleted.current = false;
     setResumedMidTest(false);
     setStep("test");
     setTestMode({ kind: "start" });
@@ -91,10 +87,6 @@ export function LessonPlayer(props: {
   };
 
   const retryTest = () => {
-    if (testCompleted.current || testMode.kind === "start") {
-      beginTest();
-      return;
-    }
     activeRun.current++;
     pendingRestartSessionId.current = null;
     setResumedMidTest(false);
@@ -107,14 +99,13 @@ export function LessonPlayer(props: {
     if (!expectedSessionId) return;
     activeRun.current++;
     pendingRestartSessionId.current = expectedSessionId;
-    testCompleted.current = false;
     setResumedMidTest(false);
     setTestMode({ kind: "start" });
     setRun((r) => r + 1);
   };
 
-  // Automatic mount/restore paths call read-only `resumeTest`; only explicit learner actions
-  // ("Take the test" / "Start test" / "Start over") call `startTest`.
+  // Automatic mount/restore, tab switches, Practice handoff, and retries all call read-only
+  // `resumeTest` first; only the start screen's "Take the test" button and "Start over" call `startTest`.
   const runTest = async (): Promise<QuizStart> => {
     const token = ++activeRun.current;
     if (testMode.kind === "resume") {
@@ -134,13 +125,11 @@ export function LessonPlayer(props: {
       }
       if (activeRun.current === token) {
         activeSessionId.current = resumed.sessionId;
-        testCompleted.current = false;
         setResumedMidTest(resumed.step > 0);
       }
       return makeTestRun(resumed, () => {
         if (activeRun.current === token) {
           activeSessionId.current = null;
-          testCompleted.current = true;
         }
       });
     }
@@ -156,13 +145,11 @@ export function LessonPlayer(props: {
     }
     if (activeRun.current === token) {
       activeSessionId.current = started.sessionId;
-      testCompleted.current = false;
       setResumedMidTest(started.resumed && started.step > 0);
     }
     return makeTestRun(started, () => {
       if (activeRun.current === token) {
         activeSessionId.current = null;
-        testCompleted.current = true;
       }
     });
   };
@@ -197,7 +184,7 @@ export function LessonPlayer(props: {
           finishedLabel="Practice again"
           onRestart={() => setRun((r) => r + 1)}
           extra={() => (
-            <Button variant="outline" onClick={beginTest}>
+            <Button variant="outline" onClick={() => selectStep("test")}>
               Take the test
             </Button>
           )}

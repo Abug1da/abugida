@@ -143,6 +143,8 @@ const eslintConfig = defineConfig([
     files: [
       "src/lib/auth/config.ts",
       "src/lib/auth/consent.ts",
+      "src/lib/auth/email-canonical.ts",
+      "src/lib/auth/login-backoff.ts",
       "src/lib/auth/password-policy.ts",
       "src/lib/auth/password-rules.ts",
       "src/lib/email/**/*.ts",

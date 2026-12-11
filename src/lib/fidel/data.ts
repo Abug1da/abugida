@@ -7,7 +7,6 @@ import { character, characterProgress, contrastGroup, fidelFamily, lesson, lesso
 import { getSession } from "@/lib/auth/server";
 import { toFidelOrder, type Character, type Content, type Lesson } from "./content";
 import { lessonStatuses, resumeTarget, type LessonStatus, type Progress, type ResumeTarget } from "./engine";
-import { toView, type QuestionView } from "./view";
 
 /* Server-side reads for the Fidel course. Content is small (231 characters, a few lessons), so it
    is loaded whole per request and handed to the pure engine. */
@@ -62,25 +61,20 @@ export async function loadCompleted(userId: string, db: Db | Tx = getDb()): Prom
 type OpenTestSession = {
   id: string;
   lessonId: string;
-  step: number;
-  question: QuestionView;
   remaining: number;
 };
 
-/** The learner's single unfinished Test session (if any), mapped to a safe view without answers. */
+/** Summary of the learner's single unfinished Test session (if any), without answer state. */
 export async function loadOpenTestSession(userId: string, db: Db | Tx = getDb()): Promise<OpenTestSession | null> {
   const [row] = await db
     .select({ id: testSession.id, lessonId: testSession.lessonId, state: testSession.state })
     .from(testSession)
     .where(and(eq(testSession.userId, userId), isNull(testSession.finishedAt)))
     .limit(1);
-  const head = row?.state.session.queue[0];
-  if (!row || !head) return null;
+  if (!row || !row.state.session.queue[0]) return null;
   return {
     id: row.id,
     lessonId: row.lessonId,
-    step: row.state.step,
-    question: toView(head, row.state.romanizations),
     remaining: row.state.session.queue.length,
   };
 }

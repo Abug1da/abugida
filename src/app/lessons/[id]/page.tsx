@@ -24,15 +24,7 @@ export default async function Page({ params }: PageProps<"/lessons/[id]">) {
     loadProgress(viewer.id),
     access.status === "preview" ? Promise.resolve(null) : loadOpenTestSession(viewer.id),
   ]);
-  const initialTest =
-    openTest && openTest.lessonId === lesson.id
-      ? {
-          sessionId: openTest.id,
-          step: openTest.step,
-          question: openTest.question,
-          remaining: openTest.remaining,
-        }
-      : null;
+  const hasOpenTest = openTest?.lessonId === lesson.id;
 
   // Practice runs in the browser, so its questions travel with their answers. The graded Test
   // is built on the server when it starts (actions.ts) and never does.
@@ -68,7 +60,7 @@ export default async function Page({ params }: PageProps<"/lessons/[id]">) {
         practice={practice}
         preview={access.status === "preview"}
         alreadyComplete={access.status === "complete"}
-        initialTest={initialTest}
+        hasOpenTest={hasOpenTest}
       />
     </main>
   );

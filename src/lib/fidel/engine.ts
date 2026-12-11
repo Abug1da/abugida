@@ -197,3 +197,40 @@ export function resumeTarget(
 
   return { kind: 'all-complete' }
 }
+
+interface OpenSessionRef {
+  id: string
+  lessonId: string
+  hasQuestion: boolean
+}
+
+interface StartTestRequest {
+  lessonId: string
+  restart?: boolean
+  expectedSessionId?: string
+}
+
+type TestStartPlan = { action: 'resume' } | { action: 'create' } | { action: 'conflict'; error: string }
+
+/** Decide whether starting a Test should resume the open session, create a fresh one, or reject
+    a stale restart request so an older tab can never discard a newer open session. */
+export function planTestStart(existing: OpenSessionRef | null, req: StartTestRequest): TestStartPlan {
+  if (req.restart) {
+    if (!existing) return { action: 'create' }
+    if (req.expectedSessionId && existing.id === req.expectedSessionId && existing.lessonId === req.lessonId) {
+      return { action: 'create' }
+    }
+    return {
+      action: 'conflict',
+      error:
+        existing.lessonId === req.lessonId
+          ? 'A newer test for this lesson is already open in another tab. Select Try again to load it.'
+          : 'A newer test is already open in another tab for another lesson. Switch to that tab to finish it, or select Try again to start a new test here.',
+    }
+  }
+
+  if (existing && existing.lessonId === req.lessonId && existing.hasQuestion) {
+    return { action: 'resume' }
+  }
+  return { action: 'create' }
+}

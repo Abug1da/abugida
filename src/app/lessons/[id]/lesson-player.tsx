@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PASS_SCORE_PERCENT } from "@/lib/fidel/engine";
 import type { AnswerResult, QuestionView } from "@/lib/fidel/view";
@@ -10,7 +10,7 @@ import { LearnCards, type Card } from "./learn-cards";
 import { Quiz, type QuizStart } from "./quiz";
 
 export type PracticeQuestion = { view: QuestionView; answerIndex: number };
-type InitialTest = {
+type StartedTest = {
   sessionId: string;
   step: number;
   question: QuestionView;
@@ -31,38 +31,76 @@ export function LessonPlayer(props: {
   practice: PracticeQuestion[];
   preview: boolean;
   alreadyComplete: boolean;
-  initialTest: InitialTest | null;
+  hasOpenTest: boolean;
 }) {
-  const [step, setStep] = useState<Step>(props.initialTest ? "test" : "learn");
+  const [step, setStep] = useState<Step>(props.hasOpenTest ? "test" : "learn");
   const [run, setRun] = useState(0); // remounts a quiz to start it again
-  const [resumedMidTest, setResumedMidTest] = useState(!!props.initialTest && props.initialTest.step > 0);
-  const useInitialTest = useRef(!!props.initialTest);
-  const forceRestart = useRef(false);
+  const [resumedMidTest, setResumedMidTest] = useState(false);
+  const activeSessionId = useRef<string | null>(null);
+  const pendingRestartSessionId = useRef<string | null>(null);
+  const activeRun = useRef(0);
+
+  // If the browser restores this page from bfcache while mid-test, re-read the live server
+  // session instead of submitting against a stale step.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && step === "test" && activeSessionId.current) {
+        activeRun.current++;
+        pendingRestartSessionId.current = null;
+        setResumedMidTest(false);
+        setRun((r) => r + 1);
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, [step]);
 
   const selectStep = (next: Step) => {
     if (step === "test" && next !== "test") {
-      useInitialTest.current = false;
+      activeRun.current++;
+      activeSessionId.current = null;
+      pendingRestartSessionId.current = null;
+      setResumedMidTest(false);
     }
     setStep(next);
   };
 
-  const restartTest = (fresh: boolean) => {
-    useInitialTest.current = false;
-    forceRestart.current = fresh;
+  const retryTest = () => {
+    activeRun.current++;
+    pendingRestartSessionId.current = null;
     setResumedMidTest(false);
     setRun((r) => r + 1);
   };
 
+  const startOver = () => {
+    const expectedSessionId = activeSessionId.current;
+    if (!expectedSessionId) return;
+    activeRun.current++;
+    pendingRestartSessionId.current = expectedSessionId;
+    setResumedMidTest(false);
+    setRun((r) => r + 1);
+  };
+
+  // Always read the current session from the server (never trust a cached RSC snapshot after Back
+  // navigation); startTest resumes an existing open session for this lesson under the advisory lock.
   const startOrResumeTest = async (): Promise<QuizStart> => {
-    if (useInitialTest.current && props.initialTest) {
-      return makeTestRun(props.initialTest);
+    const token = ++activeRun.current;
+    const expectedSessionId = pendingRestartSessionId.current;
+    pendingRestartSessionId.current = null;
+    const started = expectedSessionId
+      ? await startTest(props.lessonId, { restart: true, expectedSessionId })
+      : await startTest(props.lessonId);
+    if (!started.ok) {
+      if (activeRun.current === token) activeSessionId.current = null;
+      throw new Error(started.error);
     }
-    const restart = forceRestart.current;
-    forceRestart.current = false;
-    const started = await startTest(props.lessonId, restart ? { restart: true } : undefined);
-    if (!started.ok) throw new Error(started.error);
-    setResumedMidTest(started.resumed && started.step > 0);
-    return makeTestRun(started);
+    if (activeRun.current === token) {
+      activeSessionId.current = started.sessionId;
+      setResumedMidTest(started.resumed && started.step > 0);
+    }
+    return makeTestRun(started, () => {
+      if (activeRun.current === token) activeSessionId.current = null;
+    });
   };
 
   return (
@@ -120,7 +158,7 @@ export function LessonPlayer(props: {
                 {resumedMidTest && (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                     <span className="font-medium text-primary">Picked up where you left off.</span>
-                    <Button variant="ghost" size="sm" onClick={() => restartTest(true)}>
+                    <Button variant="ghost" size="sm" onClick={startOver}>
                       Start over
                     </Button>
                   </div>
@@ -128,7 +166,7 @@ export function LessonPlayer(props: {
               </div>
             }
             finishedLabel="Take the test again"
-            onRestart={() => restartTest(false)}
+            onRestart={retryTest}
             extra={(done) =>
               // "Next lesson" only once it's actually unlocked; the server reports the current next lesson.
               (done.passed || props.alreadyComplete) && done.nextLessonId ? (
@@ -170,7 +208,7 @@ function practiceRun(questions: PracticeQuestion[]): QuizStart {
   };
 }
 
-function makeTestRun(started: InitialTest): QuizStart {
+function makeTestRun(started: StartedTest, onDone: () => void): QuizStart {
   let step = started.step;
   return {
     question: started.question,
@@ -180,6 +218,7 @@ function makeTestRun(started: InitialTest): QuizStart {
       const result = await answerTest(started.sessionId, step, optionIndex);
       if ("error" in result) throw new Error(result.error);
       step++;
+      if (result.done) onDone();
       return result;
     },
   };

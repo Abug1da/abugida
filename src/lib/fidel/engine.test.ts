@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { nextPublishedLessonId, OPTION_COUNT, validateCourse, type Content } from './content.ts'
-import { createSession, finishSession, lessonStatuses, resumeTarget, submit, type Session } from './engine.ts'
+import { createSession, finishSession, lessonStatuses, planTestStart, resumeTarget, submit, type Session } from './engine.ts'
 import { seedContent } from './seed/index.ts'
 
 function seeded(seed: number) {
@@ -211,4 +211,66 @@ test('resumeTarget: caught-up user gets next unlocked lesson; all-complete and e
   const noPublished = clone(content)
   for (const l of noPublished.lessons) l.status = 'draft'
   assert.deepEqual(resumeTarget(noPublished, new Set()), { kind: 'none' })
+})
+
+test('planTestStart: resumes matching open session and creates when none, different lesson, or empty', () => {
+  assert.deepEqual(planTestStart(null, { lessonId: 'fidel-01' }), { action: 'create' })
+  assert.deepEqual(
+    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-01' }),
+    { action: 'resume' },
+  )
+  assert.deepEqual(
+    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: false }, { lessonId: 'fidel-01' }),
+    { action: 'create' },
+  )
+  assert.deepEqual(
+    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-02' }),
+    { action: 'create' },
+  )
+})
+
+test('planTestStart: restart only replaces matching session on same lesson (or when no open session exists)', () => {
+  // Matching session ID and lesson ID -> allowed to replace.
+  assert.deepEqual(
+    planTestStart(
+      { id: 's1', lessonId: 'fidel-01', hasQuestion: true },
+      { lessonId: 'fidel-01', restart: true, expectedSessionId: 's1' },
+    ),
+    { action: 'create' },
+  )
+
+  // No open session left (e.g. finished in another tab) -> safe to create fresh.
+  assert.deepEqual(
+    planTestStart(null, { lessonId: 'fidel-01', restart: true, expectedSessionId: 's1' }),
+    { action: 'create' },
+  )
+
+  // Newer session on same lesson -> conflict without deleting.
+  const sameLessonConflict = planTestStart(
+    { id: 's2', lessonId: 'fidel-01', hasQuestion: true },
+    { lessonId: 'fidel-01', restart: true, expectedSessionId: 's1' },
+  )
+  assert.equal(sameLessonConflict.action, 'conflict')
+  assert.match(sameLessonConflict.error, /this lesson/i)
+
+  // Newer session on another lesson -> conflict without deleting.
+  const otherLessonConflict = planTestStart(
+    { id: 's2', lessonId: 'fidel-02', hasQuestion: true },
+    { lessonId: 'fidel-01', restart: true, expectedSessionId: 's1' },
+  )
+  assert.equal(otherLessonConflict.action, 'conflict')
+  assert.match(otherLessonConflict.error, /another lesson/i)
+
+  // Missing expectedSessionId or cross-lesson ID reuse -> conflict without deleting.
+  assert.equal(
+    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-01', restart: true }).action,
+    'conflict',
+  )
+  assert.equal(
+    planTestStart(
+      { id: 's1', lessonId: 'fidel-02', hasQuestion: true },
+      { lessonId: 'fidel-01', restart: true, expectedSessionId: 's1' },
+    ).action,
+    'conflict',
+  )
 })

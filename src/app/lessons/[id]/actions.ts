@@ -6,14 +6,17 @@ import { getDb } from "@/db";
 import { characterProgress, lessonResult, testSession } from "@/db/schema";
 import { lessonAccess, getViewer, loadContent, loadProgress } from "@/lib/fidel/data";
 import { nextPublishedLessonId } from "@/lib/fidel/content";
-import { createSession, finishSession, submit, type TestSessionState } from "@/lib/fidel/engine";
+import { createSession, finishSession, planTestStart, submit, type TestSessionState } from "@/lib/fidel/engine";
 import { romanizationsFor, toView, type AnswerResult, type QuestionView } from "@/lib/fidel/view";
 
 type Start =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number; resumed: boolean }
   | { ok: false; error: string };
 
-export async function startTest(lessonId: string, options?: { restart?: boolean }): Promise<Start> {
+export async function startTest(
+  lessonId: string,
+  options?: { restart?: boolean; expectedSessionId?: string },
+): Promise<Start> {
   const viewer = await getViewer();
   if (!viewer) return { ok: false, error: "Log in to take the test." };
   const access = await lessonAccess(viewer, lessonId);
@@ -24,23 +27,35 @@ export async function startTest(lessonId: string, options?: { restart?: boolean 
     // One open Test per learner: starting a new one abandons the old. The per-user lock makes two
     // tabs starting at once take turns instead of colliding on the one-open-Test index.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${viewer.id}, 0))`);
-    if (options?.restart !== true) {
-      const [existing] = await tx
-        .select({ id: testSession.id, lessonId: testSession.lessonId, state: testSession.state })
-        .from(testSession)
-        .where(and(eq(testSession.userId, viewer.id), isNull(testSession.finishedAt)))
-        .for("update");
-      const head = existing?.state.session.queue[0];
-      if (existing && existing.lessonId === lessonId && head) {
-        return {
-          ok: true as const,
-          sessionId: existing.id,
-          step: existing.state.step,
-          question: toView(head, existing.state.romanizations),
-          remaining: existing.state.session.queue.length,
-          resumed: true,
-        };
-      }
+    const [existing] = await tx
+      .select({ id: testSession.id, lessonId: testSession.lessonId, state: testSession.state })
+      .from(testSession)
+      .where(and(eq(testSession.userId, viewer.id), isNull(testSession.finishedAt)))
+      .for("update");
+    const head = existing?.state.session.queue[0];
+
+    const plan = planTestStart(
+      existing ? { id: existing.id, lessonId: existing.lessonId, hasQuestion: !!head } : null,
+      {
+        lessonId,
+        restart: options?.restart === true,
+        expectedSessionId: typeof options?.expectedSessionId === "string" ? options.expectedSessionId : undefined,
+      },
+    );
+
+    if (plan.action === "conflict") {
+      return { ok: false as const, error: plan.error };
+    }
+
+    if (plan.action === "resume" && existing && head) {
+      return {
+        ok: true as const,
+        sessionId: existing.id,
+        step: existing.state.step,
+        question: toView(head, existing.state.romanizations),
+        remaining: existing.state.session.queue.length,
+        resumed: true,
+      };
     }
 
     const session = createSession(access.content, access.lesson, await loadProgress(viewer.id, tx));
@@ -58,7 +73,7 @@ export async function startTest(lessonId: string, options?: { restart?: boolean 
     };
   });
 
-  if (!started.resumed) {
+  if (started.ok && !started.resumed) {
     revalidatePath("/lessons");
     revalidatePath("/");
   }

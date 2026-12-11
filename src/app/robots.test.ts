@@ -36,7 +36,7 @@ test("robots: allows public routes and links to sitemap.xml in production", () =
         rules: {
           userAgent: "*",
           allow: "/",
-          disallow: ["/api/", "/account", "/lessons", "/reset-password", "/email-confirmed"],
+          disallow: ["/api/", "/account", "/lessons", "/profile", "/reset-password", "/email-confirmed"],
         },
         sitemap: "https://theabugida.org/sitemap.xml",
       });

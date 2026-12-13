@@ -189,6 +189,20 @@ test("redactString: scrubs inline credentials, tokens, emails, and IPv4/IPv6 wit
   assert.equal(redactString(safe), safe);
 });
 
+test("redactString: bounds oversized inputs and stays linear-time on pathological strings (ReDoS guard)", () => {
+  const startedAt = performance.now();
+  const longAlpha = redactString("a".repeat(32_000));
+  const longDotted = redactString("a.".repeat(16_000));
+  const longColons = redactString("1:".repeat(16_000));
+  const duration = performance.now() - startedAt;
+
+  assert.ok(duration < 100, `expected linear-time redaction, took ${duration}ms`);
+  assert.ok(longAlpha.endsWith("...[truncated]"));
+  assert.ok(longAlpha.length <= 4_020);
+  assert.ok(longDotted.endsWith("...[truncated]"));
+  assert.ok(longColons.endsWith("...[truncated]"));
+});
+
 test("createLogger: sanitizes Error instances (preserving digest), circular refs, BigInt, and invalid duration/requestId", () => {
   const { logger, stderr } = captureLogger();
   const rootCause = new Error("connect failed for postgres://user:pw@192.0.2.10:5432/db");
@@ -238,7 +252,7 @@ test("elapsedMs: returns non-negative rounded milliseconds", () => {
   assert.equal(elapsedMs(now + 1_000), 0);
 });
 
-test("onRequestError: logs structured error with propagated requestId, digest, stripped route, and redacted message", async () => {
+test("onRequestError: logs structured error with propagated requestId, digest, static route template, and redacted message", async () => {
   const lines: string[] = [];
   const origWrite = process.stderr.write.bind(process.stderr);
   process.stderr.write = ((chunk: string | Uint8Array) => {
@@ -253,7 +267,7 @@ test("onRequestError: logs structured error with propagated requestId, digest, s
     await onRequestError(
       err,
       {
-        path: "/reset-password?token=supersecret",
+        path: "/reset-password/supersecret?token=supersecret",
         method: "GET",
         headers: { "x-request-id": "req-err-1", "x-real-ip": "203.0.113.8" },
       },
@@ -265,20 +279,39 @@ test("onRequestError: logs structured error with propagated requestId, digest, s
         revalidateReason: undefined,
       },
     );
+    await onRequestError(
+      err,
+      {
+        path: "/lessons/fidel-1",
+        method: "GET",
+        headers: { "x-request-id": "req-err-2" },
+      },
+      {
+        routerKind: "App Router",
+        routePath: "/lessons/[id]",
+        routeType: "render",
+        renderSource: "react-server-components",
+        revalidateReason: undefined,
+      },
+    );
   } finally {
     process.stderr.write = origWrite;
   }
 
-  assert.equal(lines.length, 1);
+  assert.equal(lines.length, 2);
   const raw = lines[0] ?? "";
   assert.equal(raw.includes("alice@example.com"), false);
   assert.equal(raw.includes("203.0.113.8"), false);
   assert.equal(raw.includes("supersecret"), false);
 
-  const parsed = JSON.parse(raw);
-  assert.equal(parsed.level, "error");
-  assert.equal(parsed.requestId, "req-err-1");
-  assert.equal(parsed.route, "/reset-password");
-  assert.equal(parsed.digest, "DIGEST_777");
-  assert.equal(parsed.routeType, "render");
+  const unmatched = JSON.parse(raw);
+  assert.equal(unmatched.level, "error");
+  assert.equal(unmatched.requestId, "req-err-1");
+  assert.equal(unmatched.route, "(unmatched)");
+  assert.equal(unmatched.digest, "DIGEST_777");
+  assert.equal(unmatched.routeType, "render");
+
+  const matched = JSON.parse(lines[1] ?? "{}");
+  assert.equal(matched.requestId, "req-err-2");
+  assert.equal(matched.route, "/lessons/[id]");
 });

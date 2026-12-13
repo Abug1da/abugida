@@ -3,13 +3,32 @@ import { getAuth } from "@/lib/auth/server";
 import { elapsedMs, log } from "@/lib/log";
 import { extractRequestId } from "@/lib/request-id";
 
-// Strip query strings and redact token path segments (e.g. /api/auth/reset-password/<token>).
+const KNOWN_AUTH_ROUTES = new Set([
+  "/api/auth/sign-in/email",
+  "/api/auth/sign-up/email",
+  "/api/auth/sign-out",
+  "/api/auth/get-session",
+  "/api/auth/request-password-reset",
+  "/api/auth/reset-password",
+  "/api/auth/change-password",
+  "/api/auth/delete-user",
+  "/api/auth/send-verification-email",
+  "/api/auth/verify-email",
+  "/api/auth/ok",
+  "/api/auth/error",
+]);
+
+// Map incoming auth URLs to a fixed route template so unknown segments, tokens, or
+// URL-encoded caller input never land in server logs.
 function safeAuthRoute(requestUrl: string): string {
   try {
-    const pathname = new URL(requestUrl).pathname;
-    return pathname.replace(/^(\/api\/auth\/(?:reset-password|verify-email))\/[^/]+$/, "$1/[REDACTED]");
+    const pathname = new URL(requestUrl).pathname.replace(/\/+$/, "");
+    if (KNOWN_AUTH_ROUTES.has(pathname)) return pathname;
+    if (pathname.startsWith("/api/auth/reset-password/")) return "/api/auth/reset-password/[token]";
+    if (pathname.startsWith("/api/auth/verify-email/")) return "/api/auth/verify-email/[token]";
+    return "/api/auth/[other]";
   } catch {
-    return "/api/auth";
+    return "/api/auth/[other]";
   }
 }
 

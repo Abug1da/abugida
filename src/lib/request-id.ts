@@ -3,8 +3,13 @@ const CLOUDFLARE_RAY_HEADER = "cf-ray";
 const MAX_REQUEST_ID_LENGTH = 128;
 
 // Allow safe opaque ID tokens (UUIDs, Cloudflare cf-ray like "8a1b2c3d4e5f6789-SJC",
-// W3C trace/request IDs) while rejecting whitespace, control chars, CRLF, and header injection.
+// W3C trace/request IDs) while rejecting whitespace, control chars, CRLF, header injection,
+// and raw IPv4/IPv6 addresses so incoming request IDs cannot smuggle raw IPs into logs.
 const VALID_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const IPV4_CANDIDATE_RE =
+  /(?:^|[^\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?::\d{1,5})?(?:$|[^\d.])/;
+const IPV6_CANDIDATE_RE =
+  /::|(?:^|[^0-9a-fA-F:])(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}(?:$|[^0-9a-fA-F:])/;
 
 type HeaderSource =
   | Pick<Headers, "get">
@@ -26,14 +31,15 @@ function readHeader(headers: HeaderSource, name: string): string | undefined {
 }
 
 /**
- * Validates and trims a candidate request ID. Returns `null` if empty, overlong, or containing
- * characters that could break HTTP headers or structured log lines.
+ * Validates and trims a candidate request ID. Returns `null` if empty, overlong, IP-shaped,
+ * or containing characters that could break HTTP headers or structured log lines.
  */
 export function sanitizeRequestId(value: string | null | undefined): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   if (trimmed.length === 0 || trimmed.length > MAX_REQUEST_ID_LENGTH) return null;
   if (!VALID_REQUEST_ID.test(trimmed)) return null;
+  if (IPV4_CANDIDATE_RE.test(trimmed) || IPV6_CANDIDATE_RE.test(trimmed)) return null;
   return trimmed;
 }
 

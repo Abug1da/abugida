@@ -30,11 +30,7 @@ function replacementToken(userId: string, sessionId: string): string {
   return createHash("sha256").update(`replace-test-session:${userId}:${sessionId}`).digest("hex");
 }
 
-async function withActionErrorLogging<T>(
-  route: string,
-  meta: Record<string, unknown>,
-  run: () => Promise<T>,
-): Promise<T> {
+async function withActionErrorLogging<T>(route: string, run: () => Promise<T>): Promise<T> {
   const startedAt = performance.now();
   try {
     return await run();
@@ -44,7 +40,6 @@ async function withActionErrorLogging<T>(
       requestId: await getRequestId(),
       route,
       duration: elapsedMs(startedAt),
-      ...meta,
       error,
     });
     throw error;
@@ -265,18 +260,16 @@ async function answerTestImpl(sessionId: string, step: number, optionIndex: numb
 /** Read-only resume for automatic mount/restore paths: returns the open Test only when it
     belongs to `lessonId`, and never creates or deletes any session. */
 export async function resumeTest(lessonId: string): Promise<Resume> {
-  return withActionErrorLogging("action:resumeTest", { lessonId }, () => resumeTestImpl(lessonId));
+  return withActionErrorLogging("action:resumeTest", () => resumeTestImpl(lessonId));
 }
 
 export async function startTest(
   lessonId: string,
   options?: { restart?: boolean; expectedSessionId?: string; replaceToken?: string },
 ): Promise<Start> {
-  return withActionErrorLogging("action:startTest", { lessonId }, () => startTestImpl(lessonId, options));
+  return withActionErrorLogging("action:startTest", () => startTestImpl(lessonId, options));
 }
 
 export async function answerTest(sessionId: string, step: number, optionIndex: number): Promise<AnswerResult | { error: string }> {
-  return withActionErrorLogging("action:answerTest", { testId: sessionId }, () =>
-    answerTestImpl(sessionId, step, optionIndex),
-  );
+  return withActionErrorLogging("action:answerTest", () => answerTestImpl(sessionId, step, optionIndex));
 }

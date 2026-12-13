@@ -35,6 +35,7 @@ const REDACTED_EMAIL = "[REDACTED_EMAIL]";
 const REDACTED_IP = "[REDACTED_IP]";
 const MAX_DEPTH = 6;
 const MAX_STACK_LENGTH = 1_500;
+const MAX_STRING_LENGTH = 4_000;
 
 // Keys whose values are always replaced with "[REDACTED]" (compared after lowercasing and
 // stripping `-` and `_`). Substring patterns catch variants like `newPassword`, `resendApiKey`,
@@ -88,7 +89,7 @@ const SENSITIVE_EXACT_KEYS = new Set([
 
 const RESERVED_KEYS = new Set(["timestamp", "level", "message", "requestId", "route", "duration", "error"]);
 
-const URL_CREDENTIALS_RE = /([a-z][a-z0-9+.-]*:\/\/)([^/\s@:]+:[^/\s@]+@)/gi;
+const URL_CREDENTIALS_RE = /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,15}:\/\/)([^/\s@:]{1,256}:[^/\s@]{1,256}@)/gi;
 const BEARER_OR_BASIC_RE = /\b((?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]+/gi;
 const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\b/g;
 const API_KEY_PREFIX_RE = /\b(?:re|sk|pk)_(?:live_|test_)?[A-Za-z0-9_-]{16,}\b/g;
@@ -96,13 +97,13 @@ const SENSITIVE_QUERY_PARAM_RE =
   /([?&](?:token|access_token|refresh_token|id_token|api_key|apikey|secret|password|passwd|pwd|code|sig|signature|key)=)[^&\s#]+/gi;
 const SENSITIVE_KV_RE =
   /\b((?:password|passwd|passphrase|secret|token|api[_-]?key|authorization|cookie)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&#]+)/gi;
-const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+const EMAIL_RE = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/g;
 const IPV4_MAPPED_IPV6_RE =
   /(?<![0-9a-fA-F:])::(?:ffff:)?(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])/gi;
 const BRACKETED_IPV6_RE = /\[(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}(?:%[0-9A-Za-z._-]+)?\](?::\d{1,5})?/g;
 const FULL_IPV6_RE = /(?<![0-9a-fA-F:])(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}(?![0-9a-fA-F:])/g;
 const COMPRESSED_IPV6_RE =
-  /(?<![0-9a-fA-F:])(?:(?:[0-9a-fA-F]{1,4}:){1,6}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?|::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4})(?![0-9a-fA-F:])/g;
+  /(?<![0-9a-fA-F:])(?:(?:[0-9a-fA-F]{1,4}:){1,6}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,5})?|::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4})(?![0-9a-fA-F:])/g;
 const IPV4_RE =
   /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?::\d{1,5})?(?![\d.])/g;
 
@@ -118,21 +119,41 @@ function isSensitiveKey(key: string): boolean {
 
 /**
  * Scrubs inline secrets, credentials, tokens, email addresses, and IP addresses from log strings.
+ * Bounds input length and uses linear-time patterns so untrusted strings cannot stall the server.
  */
 export function redactString(input: string): string {
-  return input
-    .replace(URL_CREDENTIALS_RE, `$1${REDACTED}@`)
-    .replace(BEARER_OR_BASIC_RE, `$1${REDACTED}`)
-    .replace(JWT_RE, REDACTED)
-    .replace(API_KEY_PREFIX_RE, REDACTED)
-    .replace(SENSITIVE_QUERY_PARAM_RE, `$1${REDACTED}`)
-    .replace(SENSITIVE_KV_RE, `$1${REDACTED}`)
-    .replace(EMAIL_RE, REDACTED_EMAIL)
-    .replace(IPV4_MAPPED_IPV6_RE, REDACTED_IP)
-    .replace(BRACKETED_IPV6_RE, REDACTED_IP)
-    .replace(FULL_IPV6_RE, REDACTED_IP)
-    .replace(COMPRESSED_IPV6_RE, REDACTED_IP)
-    .replace(IPV4_RE, REDACTED_IP);
+  const truncated = input.length > MAX_STRING_LENGTH;
+  let out = truncated ? input.slice(0, MAX_STRING_LENGTH) : input;
+
+  if (out.includes("://")) {
+    out = out.replace(URL_CREDENTIALS_RE, `$1${REDACTED}@`);
+  }
+  out = out.replace(BEARER_OR_BASIC_RE, `$1${REDACTED}`);
+  if (out.includes("eyJ")) {
+    out = out.replace(JWT_RE, REDACTED);
+  }
+  out = out.replace(API_KEY_PREFIX_RE, REDACTED);
+  if (out.includes("=")) {
+    out = out.replace(SENSITIVE_QUERY_PARAM_RE, `$1${REDACTED}`);
+  }
+  if (out.includes("=") || out.includes(":")) {
+    out = out.replace(SENSITIVE_KV_RE, `$1${REDACTED}`);
+  }
+  if (out.includes("@")) {
+    out = out.replace(EMAIL_RE, REDACTED_EMAIL);
+  }
+  if (out.includes(":")) {
+    out = out
+      .replace(IPV4_MAPPED_IPV6_RE, REDACTED_IP)
+      .replace(BRACKETED_IPV6_RE, REDACTED_IP)
+      .replace(FULL_IPV6_RE, REDACTED_IP)
+      .replace(COMPRESSED_IPV6_RE, REDACTED_IP);
+  }
+  if (out.includes(".")) {
+    out = out.replace(IPV4_RE, REDACTED_IP);
+  }
+
+  return truncated ? `${out}...[truncated]` : out;
 }
 
 function sanitizeError(error: unknown, depth: number, seen: WeakSet<object>): Record<string, unknown> {

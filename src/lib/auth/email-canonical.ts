@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Email } from "../email/send.ts";
+import { log } from "../log.ts";
 
 export const EMAILS_PER_HOUR = 3;
 
@@ -55,11 +56,17 @@ export async function sendLimitedEmail(
   kind: EmailSendKind,
   email: Email,
   cap = EMAILS_PER_HOUR,
+  requestId?: string,
 ): Promise<boolean> {
   const emailHash = hashCanonicalEmail(email.to);
   const allowed = await store.recordIfUnderCap(emailHash, kind, cap);
   if (!allowed) {
-    console.warn(`email: ${kind} for ${userId} skipped, hourly cap reached`);
+    log.warn("Auth email skipped, hourly cap reached", {
+      requestId,
+      route: "auth:email",
+      kind,
+      userId,
+    });
     return false;
   }
   await deliver(email);

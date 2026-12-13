@@ -3,6 +3,8 @@ import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { getViewer, loadResumeTarget } from "@/lib/fidel/data";
+import { log } from "@/lib/log";
+import { getRequestId } from "@/lib/request-context";
 import { cn } from "@/lib/utils";
 
 // Placeholder copy and content. The seven forms of ለ show how the script works: one consonant,
@@ -50,7 +52,11 @@ async function readResumeTarget() {
     return await loadResumeTarget(viewer.id);
   } catch (error) {
     unstable_rethrow(error);
-    console.error("Home resume read failed", error);
+    log.error("Home resume read failed", {
+      requestId: await getRequestId(),
+      route: "/",
+      error,
+    });
     return null;
   }
 }

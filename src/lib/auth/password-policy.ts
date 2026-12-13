@@ -1,6 +1,8 @@
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { createHash } from "node:crypto";
+import { elapsedMs, log } from "../log.ts";
+import { extractRequestId } from "../request-id.ts";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "./password-rules.ts";
 
 const HIBP_RANGE_URL = "https://api.pwnedpasswords.com/range/";
@@ -150,6 +152,8 @@ interface PasswordPolicyOptions {
   timeoutMs?: number;
   /** Disable the remote HIBP lookup (local checks still run). Defaults to true. */
   checkHibp?: boolean;
+  /** Request ID for correlating fallback warnings in structured logs. */
+  requestId?: string;
 }
 
 function isSimpleSequence(value: string): boolean {
@@ -197,6 +201,7 @@ async function isBreachedPassword(password: string, options: PasswordPolicyOptio
   const prefix = sha1.slice(0, 5);
   const suffix = sha1.slice(5);
 
+  const startedAt = performance.now();
   try {
     const response = await fetchImpl(`${HIBP_RANGE_URL}${prefix}`, {
       headers: {
@@ -206,14 +211,24 @@ async function isBreachedPassword(password: string, options: PasswordPolicyOptio
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) {
-      console.warn(`password-policy: HIBP returned HTTP ${response.status}; failing open to local checks`);
+      log.warn("HIBP lookup returned non-2xx; failing open to local checks", {
+        requestId: options.requestId,
+        route: "auth:password-policy",
+        duration: elapsedMs(startedAt),
+        status: response.status,
+      });
       return false;
     }
     const body = await response.text();
     return parseHibpRangeCount(body, suffix) > 0;
   } catch (error) {
     const reason = error instanceof Error ? error.name : "unknown error";
-    console.warn(`password-policy: HIBP lookup failed (${reason}); failing open to local checks`);
+    log.warn("HIBP lookup failed; failing open to local checks", {
+      requestId: options.requestId,
+      route: "auth:password-policy",
+      duration: elapsedMs(startedAt),
+      errorName: reason,
+    });
     return false;
   }
 }
@@ -269,7 +284,8 @@ export function passwordPolicyPlugin(options: PasswordPolicyOptions = {}): Bette
             if (!field) return;
             const password = ctx.body?.[field];
             if (typeof password !== "string") return;
-            const result = await validateNewPassword(password, options);
+            const requestId = ctx.headers ? extractRequestId(ctx.headers) : undefined;
+            const result = await validateNewPassword(password, { ...options, requestId });
             if (!result.ok) {
               throw new APIError("BAD_REQUEST", { code: result.code, message: result.message });
             }

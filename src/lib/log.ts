@@ -36,6 +36,7 @@ const REDACTED_IP = "[REDACTED_IP]";
 const MAX_DEPTH = 6;
 const MAX_STACK_LENGTH = 1_500;
 const MAX_STRING_LENGTH = 4_000;
+const TRUNCATION_LOOKAHEAD = 512;
 
 // Keys whose values are always replaced with "[REDACTED]" (compared after lowercasing and
 // stripping `-` and `_`). Substring patterns catch variants like `newPassword`, `resendApiKey`,
@@ -95,8 +96,13 @@ const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\b/g
 const API_KEY_PREFIX_RE = /\b(?:re|sk|pk)_(?:live_|test_)?[A-Za-z0-9_-]{16,}\b/g;
 const SENSITIVE_QUERY_PARAM_RE =
   /([?&](?:token|access_token|refresh_token|id_token|api_key|apikey|secret|password|passwd|pwd|code|sig|signature|key)=)[^&\s#]+/gi;
-const SENSITIVE_KV_RE =
-  /\b((?:password|passwd|passphrase|secret|token|api[_-]?key|authorization|cookie)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&#]+)/gi;
+const SENSITIVE_KV_KEY =
+  "(?:password|new_?password|current_?password|passwd|passphrase|secret|client_?secret|token|access_?token|refresh_?token|id_?token|session_?token|api[_-]?key|private_?key|authorization|cookie)";
+const SENSITIVE_KV_RE = new RegExp(
+  `((?:["']${SENSITIVE_KV_KEY}["']|\\b${SENSITIVE_KV_KEY})\\s*[:=]\\s*)(?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|[^\\s,;&#}\\]]+)`,
+  "gi",
+);
+const INCOMPLETE_TRAILING_MARKER_RE = /(?:[a-z][a-z0-9+.-]{0,15}:\/\/|@|\beyJ|[=:])/i;
 const EMAIL_RE = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/g;
 const IPV4_MAPPED_IPV6_RE =
   /(?<![0-9a-fA-F:])::(?:ffff:)?(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])/gi;
@@ -119,11 +125,14 @@ function isSensitiveKey(key: string): boolean {
 
 /**
  * Scrubs inline secrets, credentials, tokens, email addresses, and IP addresses from log strings.
- * Bounds input length and uses linear-time patterns so untrusted strings cannot stall the server.
+ * Scans a bounded window (including a short lookahead past the truncation limit so secrets
+ * straddling the limit are still recognized and redacted), then trims any partial trailing token.
  */
 export function redactString(input: string): string {
-  const truncated = input.length > MAX_STRING_LENGTH;
-  let out = truncated ? input.slice(0, MAX_STRING_LENGTH) : input;
+  const needsTruncation = input.length > MAX_STRING_LENGTH;
+  const scanLimit = MAX_STRING_LENGTH + TRUNCATION_LOOKAHEAD;
+  const truncatedBeforeScan = input.length > scanLimit;
+  let out = truncatedBeforeScan ? input.slice(0, scanLimit) : input;
 
   if (out.includes("://")) {
     out = out.replace(URL_CREDENTIALS_RE, `$1${REDACTED}@`);
@@ -153,7 +162,26 @@ export function redactString(input: string): string {
     out = out.replace(IPV4_RE, REDACTED_IP);
   }
 
-  return truncated ? `${out}...[truncated]` : out;
+  if (!needsTruncation && out.length <= MAX_STRING_LENGTH) {
+    return out;
+  }
+
+  // When truncating, drop any incomplete trailing token that might have lost its closing
+  // delimiter (e.g. `@`, `.tld`, or closing quote) at the slice boundary.
+  let cut = out.length > MAX_STRING_LENGTH ? out.slice(0, MAX_STRING_LENGTH) : out;
+  if (out.length > MAX_STRING_LENGTH || truncatedBeforeScan) {
+    const trailingTokenMatch = /\s[^\s]*$/.exec(cut);
+    if (trailingTokenMatch) {
+      cut = cut.slice(0, trailingTokenMatch.index);
+    } else {
+      const markerMatch = INCOMPLETE_TRAILING_MARKER_RE.exec(cut);
+      if (markerMatch) {
+        const keepEnd = markerMatch.index + (markerMatch[0].endsWith("://") ? markerMatch[0].length : 0);
+        cut = `${cut.slice(0, keepEnd)}${REDACTED}`;
+      }
+    }
+  }
+  return `${cut}...[truncated]`;
 }
 
 function sanitizeError(error: unknown, depth: number, seen: WeakSet<object>): Record<string, unknown> {

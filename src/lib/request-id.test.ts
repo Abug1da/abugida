@@ -56,9 +56,13 @@ test("sanitizeRequestId: rejects empty, overlong, or unsafe header values", () =
     "203.0.113.42",
     "192.0.2.1:8080",
     "req-203.0.113.42",
+    "req.203.0.113.42",
     "2001:db8::1",
     "::1",
     "2001:db8:85a3:0:0:8a2e:370:7334",
+    "re_1234567890abcdef1234",
+    "sk_live_1234567890abcdef1234",
+    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
   ]) {
     assert.equal(sanitizeRequestId(invalid), null, `expected ${JSON.stringify(invalid)} to be rejected`);
   }

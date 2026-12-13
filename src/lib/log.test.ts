@@ -189,6 +189,38 @@ test("redactString: scrubs inline credentials, tokens, emails, and IPv4/IPv6 wit
   assert.equal(redactString(safe), safe);
 });
 
+test("redactString: scrubs JSON-quoted sensitive keys including escaped quotes", () => {
+  const jsonErr = `Auth failed: {"password":"my\\"secret\\"pw","token":"tok_987","safe":"ok"}`;
+  const cleaned = redactString(jsonErr);
+  assert.equal(cleaned.includes("my\\\"secret"), false, cleaned);
+  assert.equal(cleaned.includes("tok_987"), false, cleaned);
+  assert.match(cleaned, /"safe":"ok"/);
+  assert.match(cleaned, /"password":\[REDACTED\]/);
+  assert.match(cleaned, /"token":\[REDACTED\]/);
+});
+
+test("redactString: never leaks credentials or emails split across the 4000-char truncation boundary", () => {
+  const boundaryUrl = `${"x".repeat(3969)} postgres://user:review-password-secret@db.internal/db`;
+  const cleanedUrl = redactString(boundaryUrl);
+  assert.equal(cleanedUrl.includes("review-password"), false, cleanedUrl);
+  assert.ok(cleanedUrl.endsWith("...[truncated]"));
+
+  const boundaryEmail = `${"x".repeat(3988)} learner.secret@example.org`;
+  const cleanedEmail = redactString(boundaryEmail);
+  assert.equal(cleanedEmail.includes("learner.secret"), false, cleanedEmail);
+  assert.ok(cleanedEmail.endsWith("...[truncated]"));
+
+  const hugePasswordUrl = `${"x".repeat(3950)} postgres://user:${"p".repeat(1000)}@db.internal/db`;
+  const cleanedHuge = redactString(hugePasswordUrl);
+  assert.equal(cleanedHuge.includes("pppppp"), false, cleanedHuge);
+  assert.ok(cleanedHuge.endsWith("...[truncated]"));
+
+  const unbrokenUrl = `postgres://user:${"q".repeat(5000)}@db.internal/db`;
+  const cleanedUnbroken = redactString(unbrokenUrl);
+  assert.equal(cleanedUnbroken.includes("qqqqqq"), false, cleanedUnbroken);
+  assert.equal(cleanedUnbroken, "postgres://[REDACTED]...[truncated]");
+});
+
 test("redactString: bounds oversized inputs and stays linear-time on pathological strings (ReDoS guard)", () => {
   const startedAt = performance.now();
   const longAlpha = redactString("a".repeat(32_000));

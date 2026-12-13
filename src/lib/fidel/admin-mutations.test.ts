@@ -154,7 +154,7 @@ test("saveLessonOp: updates title, intro video, transcript, characters, romaniza
       id: lesson1.id,
       title: "Ejectives I (Updated)",
       status: "published",
-      introVideoUrl: "https://youtu.be/dQw4w9WgXcQ?t=5",
+      introVideoUrl: "video/fidel-01-intro.mp4",
       introTranscript: "Welcome to ejectives.",
       characterIds: lesson1.characterIds,
       characterEdits: [{ id: "ጠ", romanization: "t'e", audioUrl: "audio/te_custom.mp3" }],
@@ -173,8 +173,8 @@ test("saveLessonOp: updates title, intro video, transcript, characters, romaniza
   assert.ok(updated, "expected updated lesson 1");
   assert.equal(updated.id, "fidel-01");
   assert.equal(updated.title, "Ejectives I (Updated)");
-  assert.equal(updated.introVideoId, "dQw4w9WgXcQ");
-  assert.equal(updated.introVideoUrl, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+  assert.equal(updated.introVideoId, null);
+  assert.equal(updated.introVideoUrl, "https://media.theabugida.org/video/fidel-01-intro.mp4");
   assert.equal(updated.introTranscript, "Welcome to ejectives.");
   assert.equal(after.characters["ጠ"]?.romanization, "t'e");
   assert.equal(after.characters["ጠ"]?.audioUrl, "https://media.theabugida.org/audio/te_custom.mp3");

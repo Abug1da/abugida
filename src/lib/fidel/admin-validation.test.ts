@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  extractYouTubeVideoId,
   hasLaterCompletedLesson,
   hasLaterPublishedLesson,
   MEDIA_ORIGIN,
@@ -12,6 +11,7 @@ import {
   normalizeLessonTitle,
   normalizeRomanization,
   orderLessonCharacters,
+  resolveIntroVideoUrl,
   slugifyTitle,
 } from "./admin-validation.ts";
 import { seedContent } from "./seed/index.ts";
@@ -111,28 +111,11 @@ test("normalizeAudioUrl: accepts blank, media.theabugida.org URLs, and R2 keys; 
   assert.deepEqual(normalizeAudioUrl(expectedAudioUrl), accepted);
 });
 
-test("normalizeIntroVideo: parses YouTube URLs/IDs, accepts media.theabugida.org video URLs/keys, rejects others", () => {
+test("normalizeIntroVideo: accepts blank, media.theabugida.org video URLs, and R2 keys; rejects YouTube, Vimeo, and unsafe URLs", () => {
   assert.deepEqual(normalizeIntroVideo(""), {
     ok: true,
     value: { introVideoId: null, introVideoUrl: null },
   });
-
-  const videoId = "dQw4w9WgXcQ";
-  const expectedYt = { introVideoId: videoId, introVideoUrl: `https://www.youtube.com/watch?v=${videoId}` };
-
-  for (const input of [
-    videoId,
-    `https://www.youtube.com/watch?v=${videoId}`,
-    `https://youtube.com/watch?v=${videoId}&t=42s`,
-    `https://m.youtube.com/watch?v=${videoId}`,
-    `https://youtu.be/${videoId}?si=abc`,
-    `https://www.youtube.com/embed/${videoId}`,
-    `https://www.youtube.com/shorts/${videoId}`,
-    `https://www.youtube-nocookie.com/embed/${videoId}`,
-  ]) {
-    assert.equal(extractYouTubeVideoId(input), videoId, `extractYouTubeVideoId(${input})`);
-    assert.deepEqual(normalizeIntroVideo(input), { ok: true, value: expectedYt }, `normalizeIntroVideo(${input})`);
-  }
 
   assert.deepEqual(normalizeIntroVideo("https://media.theabugida.org/video/fidel-01.mp4"), {
     ok: true,
@@ -142,16 +125,42 @@ test("normalizeIntroVideo: parses YouTube URLs/IDs, accepts media.theabugida.org
     ok: true,
     value: { introVideoId: null, introVideoUrl: "https://media.theabugida.org/video/fidel-01.mp4" },
   });
+  assert.deepEqual(normalizeIntroVideo("/video/fidel-01.webm"), {
+    ok: true,
+    value: { introVideoId: null, introVideoUrl: "https://media.theabugida.org/video/fidel-01.webm" },
+  });
+
+  assert.equal(
+    resolveIntroVideoUrl("https://media.theabugida.org/video/fidel-01.mp4"),
+    "https://media.theabugida.org/video/fidel-01.mp4",
+  );
+  assert.equal(resolveIntroVideoUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), null);
+
+  // Normalized URL length limit (512 chars) is enforced identically at save time and playback time.
+  const maxKeyLen = 512 - `${MEDIA_ORIGIN}/`.length;
+  const exactLimitKey = `video/${"a".repeat(maxKeyLen - "video/".length - ".mp4".length)}.mp4`;
+  const exactLimitRes = normalizeIntroVideo(exactLimitKey);
+  assert.equal(exactLimitRes.ok, true);
+  if (exactLimitRes.ok) {
+    assert.equal(exactLimitRes.value.introVideoUrl?.length, 512);
+    assert.equal(resolveIntroVideoUrl(exactLimitRes.value.introVideoUrl), exactLimitRes.value.introVideoUrl);
+  }
+  const overLimitKey = `video/${"a".repeat(maxKeyLen - "video/".length - ".mp4".length + 1)}.mp4`;
+  assert.equal(normalizeIntroVideo(overLimitKey).ok, false);
 
   for (const bad of [
-    "http://www.youtube.com/watch?v=dQw4w9WgXcQ",
-    "https://www.youtube.com/watch?v=short",
+    "dQw4w9WgXcQ",
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "https://youtu.be/dQw4w9WgXcQ",
+    "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "http://media.theabugida.org/video/fidel-01.mp4",
     "https://vimeo.com/123456789",
     "https://evil.example.com/video.mp4",
     "javascript:alert(1)",
     "just some random words",
     "https://media.theabugida.org/video/../secret.mp4",
     `video/${"v".repeat(495)}.mp4`,
+    "https://media.theabugida.org/video/fidel-01.mp4?token=1",
   ]) {
     const res = normalizeIntroVideo(bad);
     assert.equal(res.ok, false, `expected intro video "${bad}" to be rejected`);

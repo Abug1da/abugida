@@ -9,7 +9,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  extractYouTubeVideoId,
   normalizeAudioUrl,
   normalizeIntroTranscript,
   normalizeIntroVideo,
@@ -102,7 +101,6 @@ export function LessonEditor({
     () => Object.keys(charEditsById).filter((cid) => !selectedSet.has(cid)),
     [charEditsById, selectedSet],
   );
-  const parsedYouTubeId = useMemo(() => extractYouTubeVideoId(introVideoUrl), [introVideoUrl]);
   const audioPreviewRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
@@ -379,8 +377,7 @@ export function LessonEditor({
         <CardHeader>
           <CardTitle>Lesson details</CardTitle>
           <CardDescription>
-            Title, publish status, and optional intro video + transcript for the upcoming Intro
-            step.
+            Title, publish status, and optional intro video + transcript shown in the Intro step.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -438,7 +435,7 @@ export function LessonEditor({
             <Input
               id="lesson-intro-video"
               type="text"
-              placeholder="https://www.youtube.com/watch?v=... or video/intro-01.mp4"
+              placeholder="video/intro-01.mp4 or https://media.theabugida.org/video/intro-01.mp4"
               value={introVideoUrl}
               onChange={(e) => {
                 setFeedback(null);
@@ -447,15 +444,8 @@ export function LessonEditor({
               disabled={isPending}
             />
             <p className="text-xs text-muted-foreground">
-              Paste a YouTube HTTPS URL (or 11-character ID), a{" "}
-              <code className="font-mono">https://media.theabugida.org/</code> URL, or an R2 video
-              key.
-              {parsedYouTubeId && (
-                <>
-                  {" "}
-                  Detected YouTube ID: <code className="font-mono text-foreground">{parsedYouTubeId}</code>
-                </>
-              )}
+              Enter an <code className="font-mono">https://media.theabugida.org/</code> URL or an R2
+              video key (e.g. <code className="font-mono">video/intro-01.mp4</code>).
             </p>
           </div>
 

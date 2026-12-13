@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { getViewer, lessonAccess, loadOpenTestSession, loadProgress } from "@/lib/fidel/data";
 import { createSession } from "@/lib/fidel/engine";
+import { resolveLessonIntro } from "@/lib/fidel/steps";
 import { romanizationsFor, toView } from "@/lib/fidel/view";
 import { LessonPlayer, type PracticeQuestion } from "./lesson-player";
 
@@ -43,6 +44,8 @@ export default async function Page({ params }: PageProps<"/lessons/[id]">) {
     return c ? [{ fidel: c.id, romanization: c.romanization, audioUrl: c.audioUrl }] : [];
   });
 
+  const intro = resolveLessonIntro(lesson);
+
   return (
     <main className="mx-auto flex w-full max-w-page flex-1 flex-col gap-6 px-gutter py-section">
       <div className="flex flex-col gap-1">
@@ -56,6 +59,8 @@ export default async function Page({ params }: PageProps<"/lessons/[id]">) {
       <LessonPlayer
         key={lesson.id}
         lessonId={lesson.id}
+        lessonTitle={lesson.title}
+        intro={intro}
         cards={cards}
         practice={practice}
         preview={access.status === "preview"}

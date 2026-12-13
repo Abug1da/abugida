@@ -115,6 +115,7 @@ const eslintConfig = defineConfig([
     files: [
       "src/lib/fidel/content.ts",
       "src/lib/fidel/engine.ts",
+      "src/lib/fidel/steps.ts",
       "src/lib/fidel/view.ts",
       "src/lib/fidel/seed/**/*.ts",
     ],

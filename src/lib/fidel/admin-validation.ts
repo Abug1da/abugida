@@ -6,18 +6,8 @@ const MAX_MEDIA_URL_LENGTH = 512;
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const RESERVED_SLUGS = new Set(["constructor", "prototype", "tostring", "valueof", "hasownproperty"]);
-const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const AUDIO_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]*\.(?:mp3|m4a|wav|ogg|webm|aac|opus)$/i;
 const VIDEO_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]*\.(?:mp4|webm|mov|m4v)$/i;
-
-const YOUTUBE_HOSTS = new Set([
-  "youtube.com",
-  "www.youtube.com",
-  "m.youtube.com",
-  "youtu.be",
-  "youtube-nocookie.com",
-  "www.youtube-nocookie.com",
-]);
 
 type ValidationResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -155,40 +145,12 @@ interface NormalizedIntroVideo {
   introVideoUrl: string | null;
 }
 
-export function extractYouTubeVideoId(raw: string): string | null {
+/** Validates a stored intro video URL for playback, accepting only safe https://media.theabugida.org/ URLs. */
+export function resolveIntroVideoUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
   const trimmed = raw.trim();
-  if (YOUTUBE_ID_RE.test(trimmed)) {
-    return trimmed;
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return null;
-  }
-  if (parsed.protocol !== "https:") return null;
-  if (parsed.username || parsed.password || parsed.port) return null;
-  const host = parsed.hostname.toLowerCase();
-  if (!YOUTUBE_HOSTS.has(host)) return null;
-
-  let candidate: string | null = null;
-  const segments = parsed.pathname.split("/").filter(Boolean);
-  if (host === "youtu.be") {
-    candidate = segments[0] ?? null;
-  } else if (parsed.pathname === "/watch") {
-    candidate = parsed.searchParams.get("v");
-  } else if (
-    segments.length >= 2 &&
-    (segments[0] === "embed" || segments[0] === "shorts" || segments[0] === "live")
-  ) {
-    candidate = segments[1] ?? null;
-  }
-
-  return candidate && YOUTUBE_ID_RE.test(candidate) ? candidate : null;
-}
-
-export function canonicalYouTubeUrl(videoId: string): string {
-  return `https://www.youtube.com/watch?v=${videoId}`;
+  if (!trimmed || trimmed.length > MAX_MEDIA_URL_LENGTH) return null;
+  return parseMediaOriginUrl(trimmed);
 }
 
 export function normalizeIntroVideo(raw: string): ValidationResult<NormalizedIntroVideo> {
@@ -200,20 +162,12 @@ export function normalizeIntroVideo(raw: string): ValidationResult<NormalizedInt
     return { ok: false, error: "Intro video URL is too long." };
   }
 
-  const youtubeId = extractYouTubeVideoId(trimmed);
-  if (youtubeId) {
-    return {
-      ok: true,
-      value: { introVideoId: youtubeId, introVideoUrl: canonicalYouTubeUrl(youtubeId) },
-    };
-  }
-
   if (trimmed.includes("://") || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
     const normalized = parseMediaOriginUrl(trimmed);
     if (!normalized) {
       return {
         ok: false,
-        error: `Intro video must be a YouTube HTTPS URL (or 11-character ID) or an https://${MEDIA_HOSTNAME}/ URL of ${MAX_MEDIA_URL_LENGTH} characters or fewer.`,
+        error: `Intro video must be an https://${MEDIA_HOSTNAME}/ URL of ${MAX_MEDIA_URL_LENGTH} characters or fewer (or an R2 video key like video/intro-01.mp4).`,
       };
     }
     return { ok: true, value: { introVideoId: null, introVideoUrl: normalized } };
@@ -223,7 +177,7 @@ export function normalizeIntroVideo(raw: string): ValidationResult<NormalizedInt
   if (!VIDEO_KEY_RE.test(key) || hasUnsafePathSegments(`/${key}`)) {
     return {
       ok: false,
-      error: `Intro video must be a YouTube HTTPS URL (or 11-character ID), an https://${MEDIA_HOSTNAME}/ URL, or an R2 video key like video/intro-01.mp4.`,
+      error: `Enter a full https://${MEDIA_HOSTNAME}/ URL or an R2 video key like video/intro-01.mp4.`,
     };
   }
   const normalized = parseMediaOriginUrl(`${MEDIA_ORIGIN}/${key}`);

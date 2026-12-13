@@ -78,7 +78,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               If {submittedEmail} can be registered, we&apos;ve sent a confirmation link to your inbox. Check your spam
               folder if it doesn&apos;t arrive in a few minutes, or log in with your email and password.
             </p>
-            <Link href="/login" className="font-medium text-primary underline underline-offset-4">
+            <Link href="/login" className="inline-flex min-h-11 items-center self-start font-medium text-primary underline underline-offset-4">
               Log in
             </Link>
           </div>
@@ -109,7 +109,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               required
               aria-invalid={!!error}
               aria-describedby={error ? "auth-error" : undefined}
-              className="h-10"
+              className="h-11"
             />
           </div>
           <div className="grid gap-2">
@@ -123,21 +123,26 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               required
               aria-invalid={!!error}
               aria-describedby={error ? "auth-error" : undefined}
-              className="h-10"
+              className="h-11"
             />
             {signup ? (
               <p className="text-xs text-muted-foreground">At least {MIN_PASSWORD_LENGTH} characters.</p>
             ) : (
-              <Link href="/forgot-password" className="justify-self-end text-sm text-primary underline underline-offset-4">
+              <Link
+                href="/forgot-password"
+                className="inline-flex min-h-11 items-center justify-self-end text-sm text-primary underline underline-offset-4"
+              >
                 Forgot your password?
               </Link>
             )}
           </div>
           {signup && (
             <div className="flex flex-col gap-2 text-sm">
-              <div className="flex items-start gap-2">
-                <input id="agree" type="checkbox" name="agree" required className="mt-0.5 size-4 shrink-0 accent-primary" />
-                <label htmlFor="agree">I&apos;m 13 or older (16 in some EU countries) and I agree to the Terms.</label>
+              <div className="flex items-start gap-2.5">
+                <input id="agree" type="checkbox" name="agree" required className="mt-1.5 size-5 shrink-0 accent-primary" />
+                <label htmlFor="agree" className="min-h-11 py-1">
+                  I&apos;m 13 or older (16 in some EU countries) and I agree to the Terms.
+                </label>
               </div>
               {/* Links stay outside the <label>: links inside labels confuse screen readers. */}
               <p className="text-muted-foreground">
@@ -158,7 +163,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               {error}
             </p>
           )}
-          <Button type="submit" disabled={pending} className="h-10 text-base">
+          <Button type="submit" disabled={pending} className="h-11 text-base">
             {pending ? "One moment…" : signup ? "Sign up" : "Log in"}
           </Button>
           <p className="text-center text-sm text-muted-foreground">

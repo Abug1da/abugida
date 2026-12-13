@@ -54,7 +54,7 @@ export function ForgotPasswordForm() {
               If {sentTo} has an Abugida account, a reset link is on its way. It works for 1 hour. Check your spam folder
               if it doesn&apos;t arrive in a few minutes.
             </p>
-            <Link href="/login" className="font-medium text-primary underline underline-offset-4">
+            <Link href="/login" className="inline-flex min-h-11 items-center self-start font-medium text-primary underline underline-offset-4">
               Back to log in
             </Link>
           </div>
@@ -70,7 +70,7 @@ export function ForgotPasswordForm() {
                 required
                 aria-invalid={!!error}
                 aria-describedby={error ? "forgot-error" : undefined}
-                className="h-10"
+                className="h-11"
               />
             </div>
             {error && (
@@ -78,10 +78,13 @@ export function ForgotPasswordForm() {
                 {error}
               </p>
             )}
-            <Button type="submit" disabled={pending} className="h-10 text-base">
+            <Button type="submit" disabled={pending} className="h-11 text-base">
               {pending ? "One moment…" : "Send reset link"}
             </Button>
-            <Link href="/login" className="text-center text-sm font-medium text-primary underline underline-offset-4">
+            <Link
+              href="/login"
+              className="inline-flex min-h-11 items-center justify-center text-sm font-medium text-primary underline underline-offset-4"
+            >
               Back to log in
             </Link>
           </form>

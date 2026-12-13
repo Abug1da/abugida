@@ -38,12 +38,18 @@ export async function UserMenu() {
     );
   }
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-1 sm:gap-2">
       <SessionRefresher />
-      <Link href="/profile" className="text-sm text-muted-foreground hover:text-foreground">
+      <Link
+        href="/profile"
+        className="inline-flex min-h-11 min-w-11 items-center justify-center px-1.5 text-sm text-muted-foreground hover:text-foreground"
+      >
         Profile
       </Link>
-      <Link href="/account" className="text-sm text-muted-foreground hover:text-foreground">
+      <Link
+        href="/account"
+        className="inline-flex min-h-11 min-w-11 items-center justify-center px-1.5 text-sm text-muted-foreground hover:text-foreground"
+      >
         Account
       </Link>
       <SignOutButton />

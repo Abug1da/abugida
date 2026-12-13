@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/admin";
-import { hasLaterCompletedLesson } from "@/lib/fidel/admin-validation";
+import { hasLaterCompletedLesson, hasLaterPublishedLesson } from "@/lib/fidel/admin-validation";
 import { loadAdminOverview } from "@/lib/fidel/data";
 import { LessonEditor } from "./lesson-editor";
 
@@ -24,6 +24,7 @@ export default async function AdminLessonEditPage({ params }: PageProps<"/admin/
     }
   }
 
+  const laterPublished = hasLaterPublishedLesson(content.lessons, lesson.id);
   const laterCompleted = hasLaterCompletedLesson(
     content.lessons,
     lesson.id,
@@ -35,6 +36,7 @@ export default async function AdminLessonEditPage({ params }: PageProps<"/admin/
       key={lesson.id}
       lesson={lesson}
       initialUpdatedAt={lessonMeta[lesson.id]?.updatedAt ?? ""}
+      hasLaterPublished={laterPublished}
       hasLaterCompleted={laterCompleted}
       families={families}
       characters={content.characters}

@@ -3,7 +3,7 @@
 import { RotateCcw, Save, Volume2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -119,10 +119,25 @@ export function CharactersEditor({
     setFeedback(null);
   };
 
+  const audioPreviewRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      audioPreviewRef.current?.pause();
+      audioPreviewRef.current = null;
+    };
+  }, []);
+
   const playAudioPreview = (rawUrl: string) => {
     const normalized = normalizeAudioUrl(rawUrl);
     if (!normalized.ok || !normalized.value) return;
-    void new Audio(normalized.value).play().catch(() => {});
+    if (audioPreviewRef.current) {
+      audioPreviewRef.current.pause();
+      audioPreviewRef.current = null;
+    }
+    const audio = new Audio(normalized.value);
+    audioPreviewRef.current = audio;
+    void audio.play().catch(() => {});
   };
 
   const handleSave = () => {
@@ -215,6 +230,7 @@ export function CharactersEditor({
             <Button
               type="button"
               size="sm"
+              aria-pressed={mode === "grid"}
               variant={mode === "grid" ? "default" : "ghost"}
               onClick={() => setMode("grid")}
             >
@@ -223,6 +239,7 @@ export function CharactersEditor({
             <Button
               type="button"
               size="sm"
+              aria-pressed={mode === "list"}
               variant={mode === "list" ? "default" : "ghost"}
               onClick={() => setMode("list")}
             >
@@ -242,6 +259,7 @@ export function CharactersEditor({
           <Button
             type="button"
             size="sm"
+            aria-pressed={missingAudioOnly}
             variant={missingAudioOnly ? "default" : "outline"}
             onClick={() => setMissingAudioOnly((v) => !v)}
           >

@@ -3,7 +3,7 @@
 import { ArrowDown, ArrowLeft, ArrowUp, ExternalLink, Save, Volume2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -41,6 +41,7 @@ function serverDraftFor(characters: Record<string, Character>, cid: string): Cha
 export function LessonEditor({
   lesson,
   initialUpdatedAt,
+  hasLaterPublished,
   hasLaterCompleted,
   families,
   characters,
@@ -48,6 +49,7 @@ export function LessonEditor({
 }: {
   lesson: Lesson;
   initialUpdatedAt: string;
+  hasLaterPublished: boolean;
   hasLaterCompleted: boolean;
   families: Array<{ id: string; position: number }>;
   characters: Record<string, Character>;
@@ -96,7 +98,19 @@ export function LessonEditor({
   };
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const hiddenEditedIds = useMemo(
+    () => Object.keys(charEditsById).filter((cid) => !selectedSet.has(cid)),
+    [charEditsById, selectedSet],
+  );
   const parsedYouTubeId = useMemo(() => extractYouTubeVideoId(introVideoUrl), [introVideoUrl]);
+  const audioPreviewRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      audioPreviewRef.current?.pause();
+      audioPreviewRef.current = null;
+    };
+  }, []);
 
   const toggleCharacter = (cid: string) => {
     const owner = ownerByChar[cid];
@@ -166,15 +180,23 @@ export function LessonEditor({
   const playAudioPreview = (rawUrl: string) => {
     const normalized = normalizeAudioUrl(rawUrl);
     if (!normalized.ok || !normalized.value) return;
-    void new Audio(normalized.value).play().catch(() => {});
+    if (audioPreviewRef.current) {
+      audioPreviewRef.current.pause();
+      audioPreviewRef.current = null;
+    }
+    const audio = new Audio(normalized.value);
+    audioPreviewRef.current = audio;
+    void audio.play().catch(() => {});
   };
 
   const handleSave = (event?: React.FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
     setFeedback(null);
 
+    const submittedSelectedIds = [...selectedIds];
+    const submittedSelectedSet = new Set(submittedSelectedIds);
     const characterEdits: CharacterEditInput[] = [];
-    for (const cid of selectedIds) {
+    for (const cid of submittedSelectedIds) {
       const edit = charEditsById[cid];
       if (!edit || !characters[cid]) continue;
       if (edit.romanization === undefined && edit.audioUrl === undefined) continue;
@@ -192,7 +214,7 @@ export function LessonEditor({
           status,
           introVideoUrl,
           introTranscript,
-          characterIds: selectedIds,
+          characterIds: submittedSelectedIds,
           characterEdits,
           expectedUpdatedAt,
         });
@@ -211,9 +233,9 @@ export function LessonEditor({
         const normTranscript = normalizeIntroTranscript(introTranscript);
         if (normTranscript.ok) setIntroTranscript(normTranscript.value ?? "");
 
+        const savedIds = new Set<string>();
         if (characterEdits.length > 0) {
           const savedOptimistic: Record<string, Partial<CharDraft>> = {};
-          const savedIds = new Set<string>();
           for (const edit of characterEdits) {
             savedIds.add(edit.id);
             const patch: Partial<CharDraft> = {};
@@ -236,12 +258,17 @@ export function LessonEditor({
             }
             return next;
           });
-          setCharEditsById((prev) => {
-            const next = { ...prev };
-            for (const cid of savedIds) delete next[cid];
-            return next;
-          });
         }
+        // Clear both submitted edits and any hidden edits for characters omitted from this save
+        // so re-adding a removed character later reflects live server values rather than stale drafts.
+        setCharEditsById((prev) => {
+          const next: Record<string, Partial<CharDraft>> = {};
+          for (const [cid, patch] of Object.entries(prev)) {
+            if (savedIds.has(cid) || !submittedSelectedSet.has(cid)) continue;
+            next[cid] = patch;
+          }
+          return next;
+        });
 
         setFeedback({
           kind: "success",
@@ -294,7 +321,7 @@ export function LessonEditor({
             href={`/lessons/${lesson.id}`}
             className={buttonVariants({ variant: "outline" })}
           >
-            <ExternalLink /> {lesson.status === "draft" ? "Preview draft" : "View live lesson"}
+            <ExternalLink /> {lesson.status === "draft" ? "Preview draft" : "Open lesson"}
           </Link>
           <Button type="submit" disabled={isPending}>
             <Save /> {isPending ? "Saving…" : "Save lesson"}
@@ -314,15 +341,16 @@ export function LessonEditor({
         </div>
       )}
 
-      {lesson.status === "draft" && hasLaterCompleted && (
+      {lesson.status === "draft" && hasLaterPublished && (
         <div
           role="note"
           className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
         >
-          Learners have already completed a published lesson positioned after this one.
-          Already-completed lessons stay accessible, but publishing this lesson here can lock later
-          unfinished lessons until returning learners pass this lesson (consider moving it to the
-          end of the course first).
+          This draft is positioned before an existing published lesson. Publishing it here may lock
+          later unfinished lessons for returning learners until they pass this lesson (consider
+          moving it to the end of the course first).
+          {hasLaterCompleted &&
+            " Learners have already completed a later published lesson—already-completed lessons stay accessible."}
         </div>
       )}
 
@@ -378,6 +406,7 @@ export function LessonEditor({
                 <Button
                   type="button"
                   size="sm"
+                  aria-pressed={status === "draft"}
                   variant={status === "draft" ? "default" : "ghost"}
                   onClick={() => {
                     setFeedback(null);
@@ -390,6 +419,7 @@ export function LessonEditor({
                 <Button
                   type="button"
                   size="sm"
+                  aria-pressed={status === "published"}
                   variant={status === "published" ? "default" : "ghost"}
                   onClick={() => {
                     setFeedback(null);
@@ -583,6 +613,20 @@ export function LessonEditor({
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {hiddenEditedIds.length > 0 && (
+            <p
+              role="note"
+              className="mb-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              Unsaved character edits for {hiddenEditedIds.length} removed{" "}
+              {hiddenEditedIds.length === 1 ? "character" : "characters"} (
+              <span lang="am" className="font-ethiopic">
+                {hiddenEditedIds.join(", ")}
+              </span>
+              ) will be discarded when you save this lesson. Re-select them above to keep those
+              edits.
+            </p>
+          )}
           {selectedIds.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               Select characters from the ፊደል ገበታ above to edit their romanizations and audio here.

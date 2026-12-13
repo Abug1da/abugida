@@ -19,6 +19,45 @@ import { getViewer } from "@/lib/fidel/data";
 import { elapsedMs, log } from "@/lib/log";
 import { getRequestId } from "@/lib/request-context";
 
+const SAFE_PG_SQLSTATE_RE = /^[0-9A-Z]{5}$/;
+const SAFE_NODE_ERR_CODE_RE = /^(?:E[A-Z0-9_]{2,31}|ERR_[A-Z0-9_]{2,31})$/;
+const ALLOWLISTED_ERROR_NAMES: Record<string, string> = {
+  DrizzleQueryError: "DRIZZLE_QUERY_ERROR",
+  DatabaseError: "DATABASE_ERROR",
+  TypeError: "TYPE_ERROR",
+  RangeError: "RANGE_ERROR",
+  AbortError: "ABORT_ERROR",
+};
+
+function readSafeCode(value: unknown): string | null {
+  if (typeof value !== "object" || value === null || !("code" in value)) return null;
+  const code = (value as { code?: unknown }).code;
+  if (typeof code !== "string") return null;
+  if (SAFE_PG_SQLSTATE_RE.test(code) || SAFE_NODE_ERR_CODE_RE.test(code)) {
+    return code;
+  }
+  return null;
+}
+
+/**
+ * Extracts only an allowlisted error code (e.g. Postgres SQLSTATE or Node system error code).
+ * Never logs raw `error.message` or stack frames, because DrizzleQueryError messages can contain
+ * bound unpublished draft titles or transcripts.
+ */
+function extractSafeAdminErrorCode(error: unknown): string {
+  if (typeof error === "object" && error !== null && "cause" in error) {
+    const causeCode = readSafeCode((error as { cause?: unknown }).cause);
+    if (causeCode) return causeCode;
+  }
+  const directCode = readSafeCode(error);
+  if (directCode) return directCode;
+  if (error instanceof Error) {
+    const mapped = ALLOWLISTED_ERROR_NAMES[error.name];
+    if (mapped) return mapped;
+  }
+  return "UNKNOWN_ERROR";
+}
+
 async function withAdminErrorLogging<T>(route: string, run: () => Promise<T>): Promise<T> {
   const startedAt = performance.now();
   try {
@@ -29,7 +68,7 @@ async function withAdminErrorLogging<T>(route: string, run: () => Promise<T>): P
       requestId: await getRequestId(),
       route,
       duration: elapsedMs(startedAt),
-      error,
+      errorCode: extractSafeAdminErrorCode(error),
     });
     throw error;
   }
@@ -84,7 +123,7 @@ export async function toggleLessonStatusAction(input: {
 export async function moveLessonAction(input: {
   id: string;
   direction: "up" | "down";
-  expectedNeighborId?: string;
+  expectedNeighborId: string | null;
 }): Promise<AdminMutationResult<{ moved: boolean }>> {
   const viewer = await getViewer();
   if (!viewer?.isAdmin) return ADMIN_ACCESS_DENIED;

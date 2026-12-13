@@ -56,6 +56,9 @@ export function normalizeLessonTitle(raw: string): ValidationResult<string> {
   if (!title) {
     return { ok: false, error: "Lesson title is required." };
   }
+  if (title.includes("\0")) {
+    return { ok: false, error: "Lesson title cannot contain NUL characters." };
+  }
   if (title.length > 120) {
     return { ok: false, error: "Lesson title must be 120 characters or fewer." };
   }
@@ -64,7 +67,11 @@ export function normalizeLessonTitle(raw: string): ValidationResult<string> {
 
 export function normalizeRomanization(raw: string): ValidationResult<string> {
   const value = raw.trim().normalize("NFC");
-  if (!value || /[\p{Cc}\p{Cf}]/u.test(value) || !/[^\p{C}\p{Z}]/u.test(value)) {
+  if (
+    !value ||
+    /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u.test(value) ||
+    !/[\p{L}\p{N}]/u.test(value)
+  ) {
     return { ok: false, error: "Romanization must contain visible text." };
   }
   if (value.length > 32) {
@@ -234,6 +241,9 @@ export function normalizeIntroTranscript(raw: string): ValidationResult<string |
   if (!trimmed) {
     return { ok: true, value: null };
   }
+  if (trimmed.includes("\0")) {
+    return { ok: false, error: "Intro transcript cannot contain NUL characters." };
+  }
   if (trimmed.length > 20_000) {
     return { ok: false, error: "Intro transcript must be 20,000 characters or fewer." };
   }
@@ -262,6 +272,20 @@ export function orderLessonCharacters(
       return ca.order - cb.order;
     });
   return [...kept, ...added];
+}
+
+/**
+ * Returns true when there is at least one published lesson positioned after `lessonId`.
+ * Publishing or moving a lesson ahead of an existing published lesson can lock later unfinished
+ * lessons for learners until they pass the earlier lesson.
+ */
+export function hasLaterPublishedLesson(
+  lessons: ReadonlyArray<{ id: string; status: "draft" | "published" }>,
+  lessonId: string,
+): boolean {
+  const index = lessons.findIndex((item) => item.id === lessonId);
+  if (index === -1) return false;
+  return lessons.slice(index + 1).some((item) => item.status === "published");
 }
 
 /**

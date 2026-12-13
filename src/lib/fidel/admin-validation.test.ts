@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   extractYouTubeVideoId,
   hasLaterCompletedLesson,
+  hasLaterPublishedLesson,
   MEDIA_ORIGIN,
   normalizeAudioUrl,
   normalizeIntroTranscript,
@@ -43,16 +44,28 @@ test("slugifyTitle: converts lesson titles into URL-safe slugs and trims trailin
   assert.equal(normalizeLessonSlug(reserved).ok, true);
 });
 
-test("normalizeLessonTitle & normalizeRomanization: trim, NFC-normalize, and enforce bounds", () => {
+test("normalizeLessonTitle & normalizeRomanization: trim, NFC-normalize, reject NUL/blank-only, and enforce bounds", () => {
   assert.deepEqual(normalizeLessonTitle("  Ejectives I  "), { ok: true, value: "Ejectives I" });
   assert.equal(normalizeLessonTitle("   ").ok, false);
+  const nulTitle = normalizeLessonTitle("Ejectives\0I");
+  assert.equal(nulTitle.ok, false);
+  assert.match(nulTitle.error, /NUL/i);
   assert.equal(normalizeLessonTitle("x".repeat(121)).ok, false);
 
   assert.deepEqual(normalizeRomanization("  t’e  "), { ok: true, value: "t’e" });
   assert.deepEqual(normalizeRomanization("a\u0304"), { ok: true, value: "\u0101" });
+  assert.deepEqual(normalizeRomanization("t\u02BCe"), { ok: true, value: "t\u02BCe" });
+  assert.deepEqual(normalizeRomanization("t\u0323a"), { ok: true, value: "\u1E6Da" });
+  assert.deepEqual(normalizeRomanization("t\u032Aa"), { ok: true, value: "t\u032Aa" });
+  assert.deepEqual(normalizeRomanization("\u0259"), { ok: true, value: "\u0259" });
+  assert.deepEqual(normalizeRomanization("t\u0361\u0283a"), { ok: true, value: "t\u0361\u0283a" });
   assert.equal(normalizeRomanization("  ").ok, false);
   assert.equal(normalizeRomanization("\u200B").ok, false);
   assert.equal(normalizeRomanization("a\u200Bb").ok, false);
+  assert.equal(normalizeRomanization("\u2800").ok, false);
+  assert.equal(normalizeRomanization("a\u2800").ok, false);
+  assert.equal(normalizeRomanization("\u3164").ok, false);
+  assert.equal(normalizeRomanization("\u0301").ok, false);
   assert.equal(normalizeRomanization("x".repeat(33)).ok, false);
 });
 
@@ -155,12 +168,15 @@ test("normalizeIntroVideo: parses YouTube URLs/IDs, accepts media.theabugida.org
   assert.deepEqual(normalizeIntroVideo(expectedVideoUrl), acceptedVideo);
 });
 
-test("normalizeIntroTranscript: trims blank to null and rejects oversized text", () => {
+test("normalizeIntroTranscript: trims blank to null, preserves multiline text, and rejects NUL or oversized text", () => {
   assert.deepEqual(normalizeIntroTranscript("   \n  "), { ok: true, value: null });
-  assert.deepEqual(normalizeIntroTranscript("  Welcome to lesson 1.  "), {
+  assert.deepEqual(normalizeIntroTranscript("  Welcome to lesson 1.\nSecond line.  "), {
     ok: true,
-    value: "Welcome to lesson 1.",
+    value: "Welcome to lesson 1.\nSecond line.",
   });
+  const nulTranscript = normalizeIntroTranscript("Line 1\nLine\0 2");
+  assert.equal(nulTranscript.ok, false);
+  assert.match(nulTranscript.error, /NUL/i);
   assert.equal(normalizeIntroTranscript("a".repeat(20_001)).ok, false);
 });
 
@@ -170,7 +186,7 @@ test("orderLessonCharacters: keeps existing character order and appends new char
   assert.deepEqual(ordered, ["ቀ", "ጠ", "ሀ", "ሁ"]);
 });
 
-test("hasLaterCompletedLesson: detects completed published lessons positioned after the target", () => {
+test("hasLaterPublishedLesson & hasLaterCompletedLesson: detect later published and completed lessons", () => {
   const lessons: Array<{ id: string; status: "draft" | "published" }> = [
     { id: "l1", status: "published" },
     { id: "l2", status: "draft" },
@@ -178,6 +194,12 @@ test("hasLaterCompletedLesson: detects completed published lessons positioned af
     { id: "l4", status: "draft" },
   ];
   const completed = new Set(["l1", "l3", "l4"]);
+
+  assert.equal(hasLaterPublishedLesson(lessons, "l1"), true);
+  assert.equal(hasLaterPublishedLesson(lessons, "l2"), true);
+  assert.equal(hasLaterPublishedLesson(lessons, "l3"), false);
+  assert.equal(hasLaterPublishedLesson(lessons, "l4"), false);
+  assert.equal(hasLaterPublishedLesson(lessons, "missing"), false);
 
   assert.equal(hasLaterCompletedLesson(lessons, "l1", completed), true);
   assert.equal(hasLaterCompletedLesson(lessons, "l2", completed), true);

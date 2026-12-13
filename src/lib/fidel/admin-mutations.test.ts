@@ -403,11 +403,24 @@ test("toggleLessonStatusOp: blocks unpublishing lesson 1 when lesson 2 depends o
   assert.deepEqual(getState(), before);
 });
 
-test("moveLessonOp: swaps positions, no-ops at edges, and rolls back when reordering breaks distractors", async () => {
+test("moveLessonOp: swaps positions, validates expected neighbor (including null at edges), and rolls back when reordering breaks distractors", async () => {
   const { store, getState } = createMemoryStore();
 
-  const edge = await moveLessonOp(store, "admin-1", { id: "fidel-01", direction: "up" });
+  const edge = await moveLessonOp(store, "admin-1", {
+    id: "fidel-01",
+    direction: "up",
+    expectedNeighborId: null,
+  });
   assert.deepEqual(edge, { ok: true, data: { moved: false } });
+
+  // Claiming a lesson is at an edge when it actually has a neighbor must be rejected
+  const staleEdge = await moveLessonOp(store, "admin-1", {
+    id: "fidel-01",
+    direction: "down",
+    expectedNeighborId: null,
+  });
+  assert.equal(staleEdge.ok, false);
+  assert.match(staleEdge.error, /order changed/i);
 
   const swapped = await moveLessonOp(store, "admin-1", {
     id: "fidel-01",
@@ -455,7 +468,11 @@ test("moveLessonOp: swaps positions, no-ops at edges, and rolls back when reorde
   const restricted = createMemoryStore(custom);
   const beforeRestricted = restricted.getState();
 
-  const badMove = await moveLessonOp(restricted.store, "admin-1", { id: l2.id, direction: "up" });
+  const badMove = await moveLessonOp(restricted.store, "admin-1", {
+    id: l2.id,
+    direction: "up",
+    expectedNeighborId: l1.id,
+  });
   assert.equal(badMove.ok, false);
   assert.ok(badMove.problems?.some((p) => /needs at least 3 other sounds/i.test(p)));
   assert.deepEqual(restricted.getState(), beforeRestricted);
@@ -502,7 +519,9 @@ test("updateCharactersOp: updates romanizations and audio and rolls back if a pu
 });
 
 test("admin mutations: reject malformed runtime payloads safely without throwing", async () => {
-  const { store } = createMemoryStore();
+  const { store, getState, getUpdatedAt } = createMemoryStore();
+  const lesson1 = getState().lessons[0];
+  assert.ok(lesson1, "expected seeded lesson 1");
 
   const badCreate = await createLessonOp(store, "admin-1", null as unknown as { id: string; title: string });
   assert.equal(badCreate.ok, false);
@@ -514,15 +533,35 @@ test("admin mutations: reject malformed runtime payloads safely without throwing
   );
   assert.equal(badSave.ok, false);
 
-  const missingSaveToken = await saveLessonOp(
-    store,
-    "admin-1",
-    { id: "fidel-01", title: "No token", status: "published", introVideoUrl: "", introTranscript: "", characterIds: [] } as never,
-  );
+  // Use an otherwise-valid payload (preserving lesson characters) to prove the missing token check itself rejects it,
+  // and verify the identical payload succeeds once the current revision token is supplied.
+  const validSavePayload = {
+    id: lesson1.id,
+    title: `${lesson1.title} (Token Check)`,
+    status: "published" as const,
+    introVideoUrl: "",
+    introTranscript: "",
+    characterIds: lesson1.characterIds,
+  };
+  const missingSaveToken = await saveLessonOp(store, "admin-1", validSavePayload as never);
   assert.equal(missingSaveToken.ok, false);
+  assert.match(missingSaveToken.error, /invalid lesson payload/i);
 
-  const badToggle = await toggleLessonStatusOp(store, "admin-1", { id: "fidel-01", status: "archived" } as never);
+  const validSaveControl = await saveLessonOp(store, "admin-1", {
+    ...validSavePayload,
+    expectedUpdatedAt: INITIAL_UPDATED_AT.toISOString(),
+  });
+  assert.equal(validSaveControl.ok, true);
+
+  const currentL1UpdatedAt = getUpdatedAt(lesson1.id);
+  assert.ok(currentL1UpdatedAt, "expected updatedAt for lesson 1");
+  const badToggle = await toggleLessonStatusOp(store, "admin-1", {
+    id: lesson1.id,
+    status: "archived",
+    expectedUpdatedAt: currentL1UpdatedAt.toISOString(),
+  } as never);
   assert.equal(badToggle.ok, false);
+  assert.match(badToggle.error, /draft or published/i);
 
   const missingToggleToken = await toggleLessonStatusOp(
     store,
@@ -531,8 +570,19 @@ test("admin mutations: reject malformed runtime payloads safely without throwing
   );
   assert.equal(missingToggleToken.ok, false);
 
-  const badMove = await moveLessonOp(store, "admin-1", { id: "fidel-01", direction: "sideways" } as never);
+  const badMove = await moveLessonOp(store, "admin-1", {
+    id: "fidel-01",
+    direction: "sideways",
+    expectedNeighborId: "fidel-02",
+  } as never);
   assert.equal(badMove.ok, false);
+
+  const missingMoveNeighbor = await moveLessonOp(store, "admin-1", {
+    id: "fidel-01",
+    direction: "down",
+  } as never);
+  assert.equal(missingMoveNeighbor.ok, false);
+  assert.match(missingMoveNeighbor.error, /expected neighbor/i);
 
   const badChars = await updateCharactersOp(store, { edits: [null] } as never);
   assert.equal(badChars.ok, false);

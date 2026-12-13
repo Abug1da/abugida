@@ -375,20 +375,24 @@ export async function toggleLessonStatusOp(
 export async function moveLessonOp(
   store: FidelAdminStore,
   adminId: string,
-  input: { id: string; direction: "up" | "down"; expectedNeighborId?: string },
+  input: { id: string; direction: "up" | "down"; expectedNeighborId: string | null },
   now: Date = new Date(),
 ): Promise<AdminMutationResult<{ moved: boolean }>> {
-  if (
-    !isPlainRecord(input) ||
-    typeof input.id !== "string" ||
-    (input.expectedNeighborId !== undefined && typeof input.expectedNeighborId !== "string")
-  ) {
+  if (!isPlainRecord(input) || typeof input.id !== "string") {
     return { ok: false, error: "Lesson ID is required." };
   }
   const lessonId = input.id.trim();
   if (!lessonId) return { ok: false, error: "Lesson ID is required." };
   if (input.direction !== "up" && input.direction !== "down") {
     return { ok: false, error: "Move direction must be up or down." };
+  }
+  let expectedNeighborId: string | null;
+  if (input.expectedNeighborId === null) {
+    expectedNeighborId = null;
+  } else if (typeof input.expectedNeighborId === "string" && input.expectedNeighborId.trim()) {
+    expectedNeighborId = input.expectedNeighborId.trim();
+  } else {
+    return { ok: false, error: "Expected neighbor lesson is required." };
   }
 
   return runMutation(store, async (tx) => {
@@ -398,23 +402,14 @@ export async function moveLessonOp(
       throw new RollbackError("Lesson not found.");
     }
     const targetIndex = input.direction === "up" ? index - 1 : index + 1;
-    if (targetIndex < 0 || targetIndex >= ordered.length) {
-      if (input.expectedNeighborId !== undefined) {
-        throw new RollbackError(
-          "Lesson order changed in another tab. The list has been refreshed—please try again.",
-        );
-      }
-      return { moved: false };
-    }
-
-    const actualNeighbor = ordered[targetIndex];
-    if (
-      input.expectedNeighborId !== undefined &&
-      actualNeighbor?.id !== input.expectedNeighborId
-    ) {
+    const actualNeighborId = ordered[targetIndex]?.id ?? null;
+    if (actualNeighborId !== expectedNeighborId) {
       throw new RollbackError(
         "Lesson order changed in another tab. The list has been refreshed—please try again.",
       );
+    }
+    if (actualNeighborId === null) {
+      return { moved: false };
     }
 
     const nextOrder = [...ordered];

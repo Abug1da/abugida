@@ -8,7 +8,11 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { hasLaterCompletedLesson, slugifyTitle } from "@/lib/fidel/admin-validation";
+import {
+  hasLaterCompletedLesson,
+  hasLaterPublishedLesson,
+  slugifyTitle,
+} from "@/lib/fidel/admin-validation";
 import type { Lesson } from "@/lib/fidel/content";
 import type { AdminLessonMeta } from "@/lib/fidel/data";
 import { cn } from "@/lib/utils";
@@ -24,7 +28,12 @@ function formatUpdatedAt(iso: string | undefined): string | null {
   if (!iso) return null;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 export function LessonList({
@@ -43,6 +52,7 @@ export function LessonList({
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
   const completedSet = new Set(completedLessonIds);
+  const hasPublishedLessons = lessons.some((lesson) => lesson.status === "published");
   const anyPublishedCompleted = lessons.some(
     (lesson) => lesson.status === "published" && completedSet.has(lesson.id),
   );
@@ -77,7 +87,7 @@ export function LessonList({
     });
   };
 
-  const handleMove = (id: string, direction: "up" | "down", expectedNeighborId?: string) => {
+  const handleMove = (id: string, direction: "up" | "down", expectedNeighborId: string | null) => {
     setFeedback(null);
     startTransition(async () => {
       try {
@@ -153,11 +163,12 @@ export function LessonList({
         </div>
       )}
 
-      {anyPublishedCompleted && (
+      {hasPublishedLessons && lessons.length > 1 && (
         <div role="note" className="rounded-xl border bg-muted/40 p-4 text-sm text-muted-foreground">
-          Learners have already completed published lessons. Already-completed lessons stay
-          accessible, but publishing a draft or moving a lesson ahead of unfinished lessons can lock
+          Publishing a draft or moving a lesson ahead of an existing published lesson can lock
           later unfinished lessons until learners pass the earlier lesson.
+          {anyPublishedCompleted &&
+            " Learners have already completed published lessons; already-completed lessons stay accessible."}
         </div>
       )}
 
@@ -167,6 +178,8 @@ export function LessonList({
           const updatedLabel = formatUpdatedAt(meta?.updatedAt);
           const sample = lesson.characterIds.slice(0, 8).join(" ");
           const draftHidesChars = lesson.status === "draft" && lesson.characterIds.length > 0;
+          const draftAheadOfPublished =
+            lesson.status === "draft" && hasLaterPublishedLesson(lessons, lesson.id);
           const draftAheadOfCompleted =
             lesson.status === "draft" && hasLaterCompletedLesson(lessons, lesson.id, completedSet);
 
@@ -233,11 +246,12 @@ export function LessonList({
                   </p>
                 )}
 
-                {draftAheadOfCompleted && (
+                {draftAheadOfPublished && (
                   <p className="text-xs text-destructive">
-                    Publishing here places this lesson ahead of lessons learners have already
-                    completed. Completed lessons stay accessible, but later unfinished lessons can
-                    become locked until learners pass this lesson.
+                    Publishing here places this lesson ahead of an existing published lesson and may
+                    lock later unfinished lessons until learners pass this lesson.
+                    {draftAheadOfCompleted &&
+                      " Learners have already completed a later lesson; completed lessons stay accessible."}
                   </p>
                 )}
               </div>
@@ -249,7 +263,7 @@ export function LessonList({
                   size="icon-sm"
                   aria-label={`Move ${lesson.title} up`}
                   disabled={isPending || index === 0}
-                  onClick={() => handleMove(lesson.id, "up", lessons[index - 1]?.id)}
+                  onClick={() => handleMove(lesson.id, "up", lessons[index - 1]?.id ?? null)}
                 >
                   <ArrowUp />
                 </Button>
@@ -259,7 +273,7 @@ export function LessonList({
                   size="icon-sm"
                   aria-label={`Move ${lesson.title} down`}
                   disabled={isPending || index === lessons.length - 1}
-                  onClick={() => handleMove(lesson.id, "down", lessons[index + 1]?.id)}
+                  onClick={() => handleMove(lesson.id, "down", lessons[index + 1]?.id ?? null)}
                 >
                   <ArrowDown />
                 </Button>
@@ -276,7 +290,7 @@ export function LessonList({
                   href={`/lessons/${lesson.id}`}
                   className={buttonVariants({ variant: "ghost", size: "sm" })}
                 >
-                  <ExternalLink /> {lesson.status === "draft" ? "Preview" : "View live"}
+                  <ExternalLink /> {lesson.status === "draft" ? "Preview" : "Open"}
                 </Link>
                 <Link
                   href={`/admin/lessons/${lesson.id}`}

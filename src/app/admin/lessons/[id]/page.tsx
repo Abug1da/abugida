@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/admin";
+import { hasLaterCompletedLesson } from "@/lib/fidel/admin-validation";
 import { loadAdminOverview } from "@/lib/fidel/data";
 import { LessonEditor } from "./lesson-editor";
 
@@ -10,7 +11,7 @@ export default async function AdminLessonEditPage({ params }: PageProps<"/admin/
   await requireAdmin();
   const { id } = await params;
 
-  const { families, content, lessonMeta } = await loadAdminOverview();
+  const { families, content, lessonMeta, completedLessonIds } = await loadAdminOverview();
   const lesson = content.lessons.find((item) => item.id === id);
   if (!lesson) {
     notFound();
@@ -23,11 +24,18 @@ export default async function AdminLessonEditPage({ params }: PageProps<"/admin/
     }
   }
 
+  const laterCompleted = hasLaterCompletedLesson(
+    content.lessons,
+    lesson.id,
+    new Set(completedLessonIds),
+  );
+
   return (
     <LessonEditor
       key={lesson.id}
       lesson={lesson}
       initialUpdatedAt={lessonMeta[lesson.id]?.updatedAt}
+      hasLaterCompleted={laterCompleted}
       families={families}
       characters={content.characters}
       ownerByChar={ownerByChar}

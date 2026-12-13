@@ -252,3 +252,20 @@ export function orderLessonCharacters(
     });
   return [...kept, ...added];
 }
+
+/**
+ * Returns true when there is at least one published lesson positioned after `lessonId` that
+ * learners have already completed. Publishing or moving a lesson ahead of such a lesson will
+ * re-lock those later lessons in `lessonStatuses()` until learners pass the earlier lesson.
+ */
+export function hasLaterCompletedLesson(
+  lessons: ReadonlyArray<{ id: string; status: "draft" | "published" }>,
+  lessonId: string,
+  completedLessonIds: ReadonlySet<string>,
+): boolean {
+  const index = lessons.findIndex((item) => item.id === lessonId);
+  if (index === -1) return false;
+  return lessons
+    .slice(index + 1)
+    .some((item) => item.status === "published" && completedLessonIds.has(item.id));
+}

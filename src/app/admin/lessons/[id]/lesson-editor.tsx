@@ -41,12 +41,14 @@ function serverDraftFor(characters: Record<string, Character>, cid: string): Cha
 export function LessonEditor({
   lesson,
   initialUpdatedAt,
+  hasLaterCompleted,
   families,
   characters,
   ownerByChar,
 }: {
   lesson: Lesson;
   initialUpdatedAt?: string;
+  hasLaterCompleted: boolean;
   families: Array<{ id: string; position: number }>;
   characters: Record<string, Character>;
   ownerByChar: Record<string, { lessonId: string; title: string }>;
@@ -283,6 +285,17 @@ export function LessonEditor({
           {selectedIds.length === 1 ? "character" : "characters"}. Because each character can only
           belong to one lesson, those characters are hidden from learners until this lesson is
           published or they are unassigned.
+        </div>
+      )}
+
+      {lesson.status === "draft" && hasLaterCompleted && (
+        <div
+          role="note"
+          className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
+        >
+          Learners have already completed a published lesson positioned after this one. Publishing
+          this lesson here will lock those later lessons for returning learners until they pass this
+          lesson (consider moving it to the end of the course first).
         </div>
       )}
 

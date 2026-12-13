@@ -365,7 +365,7 @@ export async function moveLessonOp(
     const nextOrder = [...ordered];
     const [moved] = nextOrder.splice(index, 1);
     if (!moved) {
-      return { moved: false };
+      throw new RollbackError("Lesson not found.");
     }
     nextOrder.splice(targetIndex, 0, moved);
 

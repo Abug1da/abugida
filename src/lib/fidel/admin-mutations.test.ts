@@ -123,7 +123,8 @@ test("createLessonOp: creates a draft lesson at the end and rejects duplicate sl
   assert.deepEqual(created, { ok: true, data: { id: "fidel-10" } });
 
   const after = getState();
-  const added = after.lessons.at(-1)!;
+  const added = after.lessons.at(-1);
+  assert.ok(added, "expected newly created lesson at end of list");
   assert.equal(added.id, "fidel-10");
   assert.equal(added.title, "Review set");
   assert.equal(added.status, "draft");
@@ -138,7 +139,8 @@ test("createLessonOp: creates a draft lesson at the end and rejects duplicate sl
 test("saveLessonOp: updates title, intro video, transcript, characters, romanizations, and audio atomically", async () => {
   const { store, getState } = createMemoryStore();
   const initial = getState();
-  const lesson1 = initial.lessons[0]!;
+  const lesson1 = initial.lessons[0];
+  assert.ok(lesson1, "expected seeded lesson 1");
   const saveTime = new Date("2026-12-02T12:00:00.000Z");
 
   const saved = await saveLessonOp(
@@ -163,7 +165,8 @@ test("saveLessonOp: updates title, intro video, transcript, characters, romaniza
   });
 
   const after = getState();
-  const updated = after.lessons[0]!;
+  const updated = after.lessons[0];
+  assert.ok(updated, "expected updated lesson 1");
   assert.equal(updated.id, "fidel-01");
   assert.equal(updated.title, "Ejectives I (Updated)");
   assert.equal(updated.introVideoId, "dQw4w9WgXcQ");
@@ -175,7 +178,8 @@ test("saveLessonOp: updates title, intro video, transcript, characters, romaniza
 
 test("saveLessonOp: rejects stale save when another admin updated or unpublished the lesson", async () => {
   const { store, getState } = createMemoryStore();
-  const lesson9 = getState().lessons.at(-1)!;
+  const lesson9 = getState().lessons.at(-1);
+  assert.ok(lesson9, "expected final seeded lesson");
   const unpublishTime = new Date("2026-12-02T10:00:00.000Z");
 
   const unpublished = await toggleLessonStatusOp(
@@ -198,7 +202,8 @@ test("saveLessonOp: rejects stale save when another admin updated or unpublished
 
   assert.equal(staleSave.ok, false);
   assert.match(staleSave.error, /modified by another admin/i);
-  const current = getState().lessons.find((l) => l.id === lesson9.id)!;
+  const current = getState().lessons.find((l) => l.id === lesson9.id);
+  assert.ok(current, "expected lesson 9 to remain present");
   assert.equal(current.status, "draft");
   assert.equal(current.title, lesson9.title);
 });
@@ -206,8 +211,11 @@ test("saveLessonOp: rejects stale save when another admin updated or unpublished
 test("saveLessonOp: rejects character owned by another lesson and rolls back all changes", async () => {
   const { store, getState } = createMemoryStore();
   const before = getState();
-  const lesson1 = before.lessons[0]!;
-  const stolenChar = before.lessons[1]!.characterIds[0]!;
+  const lesson1 = before.lessons[0];
+  const lesson2 = before.lessons[1];
+  assert.ok(lesson1 && lesson2, "expected seeded lessons 1 and 2");
+  const stolenChar = lesson2.characterIds[0];
+  assert.ok(stolenChar, "expected lesson 2 to have characters");
 
   const res = await saveLessonOp(store, "admin-1", {
     id: lesson1.id,
@@ -226,7 +234,8 @@ test("saveLessonOp: rejects character owned by another lesson and rolls back all
 test("saveLessonOp: rolls back if publishing an empty lesson or collapsing sounds below OPTION_COUNT", async () => {
   const { store, getState } = createMemoryStore();
   const before = getState();
-  const lesson1 = before.lessons[0]!;
+  const lesson1 = before.lessons[0];
+  assert.ok(lesson1, "expected seeded lesson 1");
 
   const emptyPublish = await saveLessonOp(store, "admin-1", {
     id: lesson1.id,
@@ -256,8 +265,11 @@ test("saveLessonOp: rolls back if publishing an empty lesson or collapsing sound
 
 test("saveLessonOp: NFC-normalizes romanizations so canonically equivalent readings cannot bypass validateCourse", async () => {
   const custom = seedContent();
-  const firstLesson = custom.lessons[0]!;
+  const firstLesson = custom.lessons[0];
+  assert.ok(firstLesson, "expected seeded lesson 1");
   const fourChars = firstLesson.characterIds.slice(0, 4);
+  const [c0, c1, c2, c3] = fourChars;
+  assert.ok(c0 && c1 && c2 && c3, "expected at least four characters in lesson 1");
   custom.lessons = [{ ...firstLesson, characterIds: fourChars }];
   const { store, getState } = createMemoryStore(custom);
   const before = getState();
@@ -270,10 +282,10 @@ test("saveLessonOp: NFC-normalizes romanizations so canonically equivalent readi
     introTranscript: "",
     characterIds: fourChars,
     characterEdits: [
-      { id: fourChars[0]!, romanization: "\u0101", audioUrl: "" },
-      { id: fourChars[1]!, romanization: "a\u0304", audioUrl: "" },
-      { id: fourChars[2]!, romanization: "b", audioUrl: "" },
-      { id: fourChars[3]!, romanization: "c", audioUrl: "" },
+      { id: c0, romanization: "\u0101", audioUrl: "" },
+      { id: c1, romanization: "a\u0304", audioUrl: "" },
+      { id: c2, romanization: "b", audioUrl: "" },
+      { id: c3, romanization: "c", audioUrl: "" },
     ],
   });
 
@@ -302,8 +314,10 @@ test("toggleLessonStatusOp: publishes valid drafts, unpublishes safely, and roll
 
 test("toggleLessonStatusOp: blocks unpublishing lesson 1 when lesson 2 depends on its sounds", async () => {
   const custom = seedContent();
-  const l1 = custom.lessons[0]!;
-  const l2 = { ...custom.lessons[1]!, characterIds: custom.lessons[1]!.characterIds.slice(0, 2) };
+  const l1 = custom.lessons[0];
+  const l2Seed = custom.lessons[1];
+  assert.ok(l1 && l2Seed, "expected seeded lessons 1 and 2");
+  const l2 = { ...l2Seed, characterIds: l2Seed.characterIds.slice(0, 2) };
   custom.lessons = [l1, l2];
   const { store, getState } = createMemoryStore(custom);
   const before = getState();
@@ -328,8 +342,10 @@ test("moveLessonOp: swaps positions, no-ops at edges, and rolls back when reorde
   );
 
   const custom = seedContent();
-  const l1 = custom.lessons[0]!;
-  const l2 = { ...custom.lessons[1]!, characterIds: custom.lessons[1]!.characterIds.slice(0, 2) };
+  const l1 = custom.lessons[0];
+  const l2Seed = custom.lessons[1];
+  assert.ok(l1 && l2Seed, "expected seeded lessons 1 and 2");
+  const l2 = { ...l2Seed, characterIds: l2Seed.characterIds.slice(0, 2) };
   custom.lessons = [l1, l2];
   const restricted = createMemoryStore(custom);
   const beforeRestricted = restricted.getState();
@@ -355,9 +371,10 @@ test("updateCharactersOp: updates romanizations and audio and rolls back if a pu
   assert.equal(getState().characters["ሁ"]?.audioUrl, null);
 
   const before = getState();
-  const lesson1Chars = before.lessons[0]!.characterIds;
+  const firstLesson = before.lessons[0];
+  assert.ok(firstLesson, "expected seeded lesson 1");
   const bad = await updateCharactersOp(store, {
-    edits: lesson1Chars.map((id) => ({ id, romanization: "x", audioUrl: "" })),
+    edits: firstLesson.characterIds.map((id) => ({ id, romanization: "x", audioUrl: "" })),
   });
   assert.equal(bad.ok, false);
   assert.ok(bad.problems?.some((p) => /needs at least 3 other sounds/i.test(p)));

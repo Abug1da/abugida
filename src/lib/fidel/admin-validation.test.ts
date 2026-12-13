@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   extractYouTubeVideoId,
+  hasLaterCompletedLesson,
   MEDIA_ORIGIN,
   normalizeAudioUrl,
   normalizeIntroTranscript,
@@ -142,4 +143,21 @@ test("orderLessonCharacters: keeps existing character order and appends new char
   const { characters } = seedContent();
   const ordered = orderLessonCharacters(["ቀ", "ጠ"], ["ጠ", "ሀ", "ቀ", "ሁ"], characters);
   assert.deepEqual(ordered, ["ቀ", "ጠ", "ሀ", "ሁ"]);
+});
+
+test("hasLaterCompletedLesson: detects completed published lessons positioned after the target", () => {
+  const lessons: Array<{ id: string; status: "draft" | "published" }> = [
+    { id: "l1", status: "published" },
+    { id: "l2", status: "draft" },
+    { id: "l3", status: "published" },
+    { id: "l4", status: "draft" },
+  ];
+  const completed = new Set(["l1", "l3", "l4"]);
+
+  assert.equal(hasLaterCompletedLesson(lessons, "l1", completed), true);
+  assert.equal(hasLaterCompletedLesson(lessons, "l2", completed), true);
+  // l4 is a draft, so it does not count as a later completed published lesson
+  assert.equal(hasLaterCompletedLesson(lessons, "l3", completed), false);
+  assert.equal(hasLaterCompletedLesson(lessons, "l4", completed), false);
+  assert.equal(hasLaterCompletedLesson(lessons, "missing", completed), false);
 });

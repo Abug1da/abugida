@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Lessons" };
 
 export default async function AdminLessonsPage() {
   await requireAdmin();
-  const { content, lessonMeta } = await loadAdminOverview();
+  const { content, lessonMeta, completedLessonIds } = await loadAdminOverview();
 
   return (
     <div className="flex flex-col gap-6">
@@ -19,7 +19,11 @@ export default async function AdminLessonsPage() {
           saving.
         </p>
       </div>
-      <LessonList lessons={content.lessons} lessonMeta={lessonMeta} />
+      <LessonList
+        lessons={content.lessons}
+        lessonMeta={lessonMeta}
+        completedLessonIds={completedLessonIds}
+      />
     </div>
   );
 }

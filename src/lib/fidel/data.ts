@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { cache } from "react";
 import type { Db, Tx } from "@/db";
 import { getDb } from "@/db";
@@ -65,12 +65,13 @@ interface AdminOverview {
   families: Array<{ id: string; position: number }>;
   content: Content;
   lessonMeta: Record<string, AdminLessonMeta>;
+  completedLessonIds: string[];
 }
 
 export async function loadAdminOverview(db: Db = getDb()): Promise<AdminOverview> {
   return db.transaction(
     async (tx) => {
-      const [content, families, lessonRows] = await Promise.all([
+      const [content, families, lessonRows, completedRows] = await Promise.all([
         loadContentFrom(tx),
         tx.select({ id: fidelFamily.id, position: fidelFamily.position }).from(fidelFamily).orderBy(asc(fidelFamily.position)),
         tx
@@ -82,6 +83,11 @@ export async function loadAdminOverview(db: Db = getDb()): Promise<AdminOverview
           .from(lesson)
           .leftJoin(user, eq(lesson.updatedBy, user.id))
           .where(eq(lesson.module, "fidel")),
+        tx
+          .select({ lessonId: lessonResult.lessonId })
+          .from(lessonResult)
+          .where(isNotNull(lessonResult.completedAt))
+          .groupBy(lessonResult.lessonId),
       ]);
 
       const lessonMeta: Record<string, AdminLessonMeta> = {};
@@ -92,7 +98,12 @@ export async function loadAdminOverview(db: Db = getDb()): Promise<AdminOverview
         };
       }
 
-      return { families, content, lessonMeta };
+      return {
+        families,
+        content,
+        lessonMeta,
+        completedLessonIds: completedRows.map((row) => row.lessonId),
+      };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );

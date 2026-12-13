@@ -8,7 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { slugifyTitle } from "@/lib/fidel/admin-validation";
+import { hasLaterCompletedLesson, slugifyTitle } from "@/lib/fidel/admin-validation";
 import type { Lesson } from "@/lib/fidel/content";
 import type { AdminLessonMeta } from "@/lib/fidel/data";
 import { cn } from "@/lib/utils";
@@ -30,9 +30,11 @@ function formatUpdatedAt(iso: string | undefined): string | null {
 export function LessonList({
   lessons,
   lessonMeta,
+  completedLessonIds,
 }: {
   lessons: Lesson[];
   lessonMeta: Record<string, AdminLessonMeta>;
+  completedLessonIds: string[];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -40,6 +42,10 @@ export function LessonList({
   const [title, setTitle] = useState("");
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
+  const completedSet = new Set(completedLessonIds);
+  const anyPublishedCompleted = lessons.some(
+    (lesson) => lesson.status === "published" && completedSet.has(lesson.id),
+  );
 
   const handleTitleChange = (nextTitle: string) => {
     setTitle(nextTitle);
@@ -140,12 +146,22 @@ export function LessonList({
         </div>
       )}
 
+      {anyPublishedCompleted && (
+        <div role="note" className="rounded-xl border bg-muted/40 p-4 text-sm text-muted-foreground">
+          Learners have already completed published lessons. Publishing a draft or moving a lesson
+          ahead of already-completed lessons will lock later lessons for those learners until they
+          pass the earlier lesson.
+        </div>
+      )}
+
       <ol className="flex flex-col gap-3">
         {lessons.map((lesson, index) => {
           const meta = lessonMeta[lesson.id];
           const updatedLabel = formatUpdatedAt(meta?.updatedAt);
           const sample = lesson.characterIds.slice(0, 8).join(" ");
           const draftHidesChars = lesson.status === "draft" && lesson.characterIds.length > 0;
+          const draftAheadOfCompleted =
+            lesson.status === "draft" && hasLaterCompletedLesson(lessons, lesson.id, completedSet);
 
           return (
             <li
@@ -207,6 +223,13 @@ export function LessonList({
                     Draft holds {lesson.characterIds.length}{" "}
                     {lesson.characterIds.length === 1 ? "character" : "characters"} hidden from
                     learners.
+                  </p>
+                )}
+
+                {draftAheadOfCompleted && (
+                  <p className="text-xs text-destructive">
+                    Publishing here places this lesson ahead of lessons learners have already
+                    completed, locking later lessons until they pass this one.
                   </p>
                 )}
               </div>

@@ -90,7 +90,7 @@ const SENSITIVE_EXACT_KEYS = new Set([
 
 const RESERVED_KEYS = new Set(["timestamp", "level", "message", "requestId", "route", "duration", "error"]);
 
-const URL_CREDENTIALS_RE = /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,15}:\/\/)([^/\s@:?#]+:[^/\s?#]+@)/gi;
+const URL_CREDENTIALS_RE = /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*:\/\/)([^/\s@:?#]+:[^/\s?#]+@)/gi;
 const BEARER_OR_BASIC_RE = /\b((?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]+/gi;
 const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\b/g;
 const API_KEY_PREFIX_RE = /\b(?:re|sk|pk)_(?:live_|test_)?[A-Za-z0-9_-]{16,}\b/g;
@@ -102,7 +102,7 @@ const SENSITIVE_KV_RE = new RegExp(
   `((?:["']${SENSITIVE_KV_KEY}["']|\\b${SENSITIVE_KV_KEY})\\s*[:=]\\s*)(?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|[^\\s,;&#}\\]]+)`,
   "gi",
 );
-const INCOMPLETE_TRAILING_MARKER_RE = /(?:[a-z][a-z0-9+.-]{0,15}:\/\/|@|\beyJ|[=:])/i;
+const INCOMPLETE_TRAILING_MARKER_RE = /(?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/|@|\beyJ|[=:])/i;
 const EMAIL_RE = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/g;
 const IPV4_MAPPED_IPV6_RE =
   /(?<![0-9a-fA-F:])::(?:ffff:)?(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])/gi;

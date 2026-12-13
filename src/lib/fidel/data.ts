@@ -1,17 +1,19 @@
 import "server-only";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { cache } from "react";
 import type { Db, Tx } from "@/db";
 import { getDb } from "@/db";
-import { character, characterProgress, contrastGroup, fidelFamily, lesson, lessonCharacter, lessonResult, testSession } from "@/db/schema";
+import { character, characterProgress, contrastGroup, fidelFamily, lesson, lessonCharacter, lessonResult, testSession, user } from "@/db/schema";
 import { getSession } from "@/lib/auth/server";
+import { canonicalYouTubeUrl } from "./admin-validation";
 import { toFidelOrder, type Character, type Content, type Lesson } from "./content";
-import { lessonStatuses, resumeTarget, type LessonStatus, type Progress, type ResumeTarget } from "./engine";
+import { resumeTarget, type Progress, type ResumeTarget } from "./engine";
+import { resolveLessonAccess, type LessonAccessResult } from "./test-start";
 
 /* Server-side reads for the Fidel course. Content is small (231 characters, a few lessons), so it
    is loaded whole per request and handed to the pure engine. */
 
-export async function loadContent(db: Db = getDb()): Promise<Content> {
+export async function loadContentFrom(db: Db | Tx): Promise<Content> {
   const [families, chars, groups, lessons, links] = await Promise.all([
     db.select().from(fidelFamily),
     db.select().from(character),
@@ -39,8 +41,73 @@ export async function loadContent(db: Db = getDb()): Promise<Content> {
     title: l.title,
     status: l.status,
     characterIds: links.filter((x) => x.lessonId === l.id).map((x) => x.characterId),
+    introVideoId: l.introVideoId,
+    introVideoUrl: l.introVideoUrl ?? (l.introVideoId ? canonicalYouTubeUrl(l.introVideoId) : null),
+    introTranscript: l.introTranscript,
   }));
   return { characters, lessons: out };
+}
+
+export async function loadContent(db: Db = getDb()): Promise<Content> {
+  // Read all course tables from one repeatable-read snapshot so concurrent admin edits cannot mix
+  // lesson status with character membership or romanizations from a different commit.
+  return db.transaction((tx) => loadContentFrom(tx), {
+    isolationLevel: "repeatable read",
+    accessMode: "read only",
+  });
+}
+
+export interface AdminLessonMeta {
+  updatedAt: string;
+  updatedByEmail: string | null;
+}
+
+interface AdminOverview {
+  families: Array<{ id: string; position: number }>;
+  content: Content;
+  lessonMeta: Record<string, AdminLessonMeta>;
+  completedLessonIds: string[];
+}
+
+export async function loadAdminOverview(db: Db = getDb()): Promise<AdminOverview> {
+  return db.transaction(
+    async (tx) => {
+      const [content, families, lessonRows, completedRows] = await Promise.all([
+        loadContentFrom(tx),
+        tx.select({ id: fidelFamily.id, position: fidelFamily.position }).from(fidelFamily).orderBy(asc(fidelFamily.position)),
+        tx
+          .select({
+            id: lesson.id,
+            updatedAt: lesson.updatedAt,
+            updatedByEmail: user.email,
+          })
+          .from(lesson)
+          .leftJoin(user, eq(lesson.updatedBy, user.id))
+          .where(eq(lesson.module, "fidel")),
+        tx
+          .select({ lessonId: lessonResult.lessonId })
+          .from(lessonResult)
+          .where(isNotNull(lessonResult.completedAt))
+          .groupBy(lessonResult.lessonId),
+      ]);
+
+      const lessonMeta: Record<string, AdminLessonMeta> = {};
+      for (const row of lessonRows) {
+        lessonMeta[row.id] = {
+          updatedAt: row.updatedAt.toISOString(),
+          updatedByEmail: row.updatedByEmail ?? null,
+        };
+      }
+
+      return {
+        families,
+        content,
+        lessonMeta,
+        completedLessonIds: completedRows.map((row) => row.lessonId),
+      };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 }
 
 export async function loadProgress(userId: string, db: Db | Tx = getDb()): Promise<Progress> {
@@ -96,19 +163,9 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
   return { id: session.user.id, email: session.user.email, isAdmin: session.user.role === "admin" };
 });
 
-type LessonAccess =
-  | { ok: true; content: Content; lesson: Lesson; status: LessonStatus | "preview" }
-  | { ok: false; reason: "missing" | "locked" };
-
 /** May this viewer open this lesson? Learners: published and unlocked. Admins: anything, as a
     preview (drafts and locked lessons included), and previews never write progress. */
-export async function lessonAccess(viewer: Viewer, lessonId: string): Promise<LessonAccess> {
-  const content = await loadContent();
-  const found = content.lessons.find((l) => l.id === lessonId);
-  if (!found) return { ok: false, reason: "missing" };
-  const statuses = lessonStatuses(content, await loadCompleted(viewer.id));
-  const status = statuses[lessonId];
-  if (status && status !== "locked") return { ok: true, content, lesson: found, status };
-  if (viewer.isAdmin) return { ok: true, content, lesson: found, status: "preview" };
-  return { ok: false, reason: found.status === "published" ? "locked" : "missing" };
+export async function lessonAccess(viewer: Viewer, lessonId: string): Promise<LessonAccessResult> {
+  const [content, completed] = await Promise.all([loadContent(), loadCompleted(viewer.id)]);
+  return resolveLessonAccess(viewer, lessonId, content, completed);
 }

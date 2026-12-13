@@ -40,6 +40,14 @@ export async function UserMenu() {
   return (
     <div className="flex items-center gap-1 sm:gap-2">
       <SessionRefresher />
+      {session.user.role === "admin" && (
+        <Link
+          href="/admin"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center px-1.5 text-sm text-muted-foreground hover:text-foreground"
+        >
+          Admin
+        </Link>
+      )}
       <Link
         href="/profile"
         className="inline-flex min-h-11 min-w-11 items-center justify-center px-1.5 text-sm text-muted-foreground hover:text-foreground"

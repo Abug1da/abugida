@@ -43,6 +43,13 @@
       "when": 1797027528670,
       "tag": "0005_login_backoff",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797135967167,
+      "tag": "0006_lesson_intro_video_url",
+      "breakpoints": true
     }
   ]
 }

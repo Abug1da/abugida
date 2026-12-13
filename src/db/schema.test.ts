@@ -55,6 +55,12 @@ test("schema: lesson indexes (module, status, position) and never puts a unique 
     return !idx.config.unique && cols.join(",") === "module,status,position";
   });
   assert.ok(hasQueryIdx, "lesson must have non-unique index on (module, status, position)");
+
+  for (const colName of ["intro_video_id", "intro_video_url", "intro_transcript"]) {
+    const col = cfg.columns.find((c) => c.name === colName);
+    assert.ok(col, `lesson.${colName} must exist`);
+    assert.equal(col.notNull, false, `lesson.${colName} must be nullable`);
+  }
 });
 
 test("schema: lesson_character has composite PK (lesson_id, character_id) and unique character_id", () => {

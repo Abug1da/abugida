@@ -122,7 +122,10 @@ jobs:
   smoke:
     name: Smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write # only for the sticky walkthrough-video comment on visual PRs
     services:
       postgres:
         image: postgres:17-alpine
@@ -145,6 +148,39 @@ jobs:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The PR merge commit plus its first parent (the base), to list the PR's changed files.
+          fetch-depth: 2
+      # Smoke always runs (it is a required check); only the walkthrough recording is gated on visual changes.
+      - name: Detect visual changes
+        id: visual
+        if: github.event_name == 'pull_request'
+        run: |
+          visual=false
+          routes=()
+          while IFS= read -r file; do
+            case "$file" in
+              src/app/api/*|*.test.ts|*.test.tsx) continue ;;
+              src/app/*|src/components/*|*.css|public/*|postcss.config.*|tailwind.config.*|components.json|next.config.*|.github/workflows/ci.yml|playwright.config.ts|tests/record/*)
+                echo "visual: $file"
+                visual=true
+                ;;
+              *) continue ;;
+            esac
+            # Map a changed src/app/**/page.tsx to its route; skip dynamic segments we cannot resolve.
+            if [[ "$file" == src/app/page.tsx || "$file" == src/app/*/page.tsx ]]; then
+              dir="${file#src/app}"
+              dir="${dir%page.tsx}"
+              [[ "$dir" == *"["* ]] && { echo "skip dynamic route: $file"; continue; }
+              route=$(printf '%s' "$dir" | sed -E 's#/\([^/]+\)##g; s#/$##')
+              routes+=("${route:-/}")
+            fi
+          done < <(git diff --name-only HEAD^1 HEAD)
+          # Home, /login and /lessons are always recorded.
+          route_list=$(printf '%s\n' "${routes[@]}" | { grep -v -x -e '' -e '/' -e '/login' -e '/lessons' || true; } | sort -u | paste -sd, -)
+          echo "visual=$visual" >> "$GITHUB_OUTPUT"
+          echo "routes=$route_list" >> "$GITHUB_OUTPUT"
+          echo "Visual change: $visual; extra routes: ${route_list:-none}"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
@@ -182,3 +218,76 @@ jobs:
         run: bun run build
       - name: Run smoke test
         run: bun run test:smoke
+      # --- Walkthrough video (visual PRs only). Not part of the gate: failures here are logged, not fatal. ---
+      - name: Record walkthrough videos
+        id: record
+        if: steps.visual.outputs.visual == 'true'
+        continue-on-error: true
+        env:
+          RECORD_ROUTES: ${{ steps.visual.outputs.routes }}
+        run: bun run test:record
+      - name: Upload walkthrough videos
+        id: upload
+        if: steps.visual.outputs.visual == 'true' && hashFiles('recordings/*.webm') != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-walkthrough-videos
+          path: recordings/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Summarize walkthrough
+        id: summary
+        if: steps.visual.outputs.visual == 'true'
+        env:
+          RECORD_OUTCOME: ${{ steps.record.outcome }}
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          body_file="$RUNNER_TEMP/walkthrough-comment.md"
+          {
+            echo "<!-- smoke-walkthrough-video -->"
+            echo "### Smoke walkthrough videos"
+            echo
+            if [[ -n "$ARTIFACT_URL" ]]; then
+              echo "This PR changes UI files, so Smoke recorded the site at \`${HEAD_SHA:0:7}\`."
+              echo
+              echo "**Videos:** [smoke-walkthrough-videos]($ARTIFACT_URL) (.webm, kept 14 days) from [this run]($RUN_URL)."
+              echo
+              echo "| Viewport | Pages |"
+              echo "| --- | --- |"
+              for manifest in recordings/*.json; do
+                [[ -f "$manifest" ]] || continue
+                node -e '
+                  const m = require(process.argv[1]);
+                  const label = m.project.replace("record-", "");
+                  console.log(`| ${label} ${m.viewport.width}x${m.viewport.height} | ${m.pages.map((p) => "`" + p + "`").join(" → ")} |`);
+                ' "$PWD/$manifest"
+              done
+            else
+              echo "This PR changes UI files, but recording at \`${HEAD_SHA:0:7}\` failed (step outcome: $RECORD_OUTCOME), so there are no videos. See [the run]($RUN_URL) logs."
+            fi
+          } > "$body_file"
+          cat "$body_file" >> "$GITHUB_STEP_SUMMARY"
+          echo "body_file=$body_file" >> "$GITHUB_OUTPUT"
+          if [[ -z "$ARTIFACT_URL" ]]; then
+            echo "::warning title=Walkthrough video::Recording or upload failed (record step: $RECORD_OUTCOME); Smoke still passes on the core checks."
+          fi
+      - name: Post sticky walkthrough comment
+        # Fork PRs get a read-only token; the job summary above still has the list.
+        if: steps.visual.outputs.visual == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BODY_FILE: ${{ steps.summary.outputs.body_file }}
+        run: |
+          marker='<!-- smoke-walkthrough-video -->'
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n1)
+          if [[ -n "$existing" ]]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing" -F "body=@$BODY_FILE" --jq .html_url
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F "body=@$BODY_FILE" --jq .html_url
+          fi

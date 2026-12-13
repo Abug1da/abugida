@@ -26,8 +26,22 @@ serverEnv.EMAIL_CAPTURE_FILE = emailCaptureFile;
 serverEnv.NEXT_TELEMETRY_DISABLED = "1";
 delete serverEnv.RESEND_API_KEY;
 
+// Walkthrough video projects, run only by the CI Smoke job on visual PRs (`bun run test:record`).
+// Each gets its own client IP (the auth config trusts x-real-ip) so its sign-up/login stays out of the
+// smoke test's auth rate-limit bucket.
+const recordProject = (name: string, viewport: { width: number; height: number }, mobile: boolean, ip: string) => ({
+  name,
+  testDir: "./tests/record",
+  use: {
+    ...devices["Desktop Chrome"],
+    viewport,
+    ...(mobile ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}),
+    extraHTTPHeaders: { "x-real-ip": ip },
+    video: { mode: "on" as const, size: viewport },
+  },
+});
+
 export default defineConfig({
-  testDir: "./tests/smoke",
   fullyParallel: false,
   workers: 1,
   retries: 0,
@@ -44,8 +58,11 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testDir: "./tests/smoke",
       use: { ...devices["Desktop Chrome"] },
     },
+    recordProject("record-desktop", { width: 1280, height: 720 }, false, "10.10.0.1"),
+    recordProject("record-mobile", { width: 390, height: 844 }, true, "10.10.0.2"),
   ],
   webServer: {
     command: `bunx next start --hostname ${host} --port ${port}`,

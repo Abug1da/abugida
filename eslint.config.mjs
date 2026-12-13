@@ -179,6 +179,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Generated or local-only:
     ".claude/**",
+    "playwright-report/**",
+    "test-results/**",
   ]),
 ]);
 

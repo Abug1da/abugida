@@ -1,3 +1,6 @@
+import { appendFile, mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
+
 /* Sends account email (verification, password reset) through Resend's HTTP API. No SDK: one
    fetch. Only account email goes out from here; anything marketing-like would need consent and an
    unsubscribe link, and a privacy-policy update. */
@@ -8,6 +11,18 @@ const FROM = process.env.EMAIL_FROM ?? "Abugida <no-reply@mail.theabugida.org>";
 const REPLY_TO = "support@theabugida.org";
 
 export async function sendEmail(email: Email): Promise<void> {
+  const captureFile = process.env.EMAIL_CAPTURE_FILE?.trim();
+  if (captureFile) {
+    // Test-only sink for automated smoke tests. Never allow capturing sign-in-grade tokens to
+    // disk on Railway.
+    if (process.env.RAILWAY_ENVIRONMENT_NAME) {
+      throw new Error("EMAIL_CAPTURE_FILE must not be set on Railway");
+    }
+    await mkdir(dirname(captureFile), { recursive: true });
+    await appendFile(captureFile, `${JSON.stringify(email)}\n`, "utf8");
+    return;
+  }
+
   const key = process.env.RESEND_API_KEY;
   if (!key) {
     // Locally, print the email so links can be clicked. On Railway a missing key is a

@@ -2,6 +2,8 @@ import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { buttonVariants } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/server";
+import { log } from "@/lib/log";
+import { getRequestId } from "@/lib/request-context";
 import { SessionRefresher } from "./session-refresher";
 import { SignOutButton } from "./sign-out-button";
 
@@ -11,7 +13,11 @@ async function readSession() {
   } catch (error) {
     unstable_rethrow(error); // let Next.js's own control-flow errors (dynamic bailout, redirect) through
     // Auth or database trouble shouldn't take down every page through the header.
-    console.error("Header session read failed", error);
+    log.error("Header session read failed", {
+      requestId: await getRequestId(),
+      route: "component:UserMenu",
+      error,
+    });
     return null;
   }
 }

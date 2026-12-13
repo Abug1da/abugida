@@ -90,9 +90,13 @@ export function createFidelAdminStore(db: Db = getDb()): FidelAdminStore {
             }
           },
           async updateCharacter({ id, romanization, audioUrl }) {
+            const setValues: { romanization?: string; audioUrl?: string | null } = {};
+            if (romanization !== undefined) setValues.romanization = romanization;
+            if (audioUrl !== undefined) setValues.audioUrl = audioUrl;
+            if (Object.keys(setValues).length === 0) return true;
             const updated = await tx
               .update(character)
-              .set({ romanization, audioUrl })
+              .set(setValues)
               .where(eq(character.id, id))
               .returning({ id: character.id });
             return updated.length === 1;

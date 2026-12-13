@@ -78,9 +78,18 @@ test("normalizeAudioUrl: accepts blank, media.theabugida.org URLs, and R2 keys; 
     "data:audio/mp3;base64,AAAA",
     "not a valid audio key",
     "../secret.mp3",
+    `audio/${"a".repeat(495)}.mp3`,
   ]) {
     const res = normalizeAudioUrl(bad);
     assert.equal(res.ok, false, `expected audio URL "${bad}" to be rejected`);
+  }
+
+  // Every accepted R2 key must round-trip cleanly through normalizeAudioUrl as a canonical URL.
+  const maxKey = `audio/${"a".repeat(512 - MEDIA_ORIGIN.length - "/audio/.mp3".length)}.mp3`;
+  const accepted = normalizeAudioUrl(maxKey);
+  assert.equal(accepted.ok, true);
+  if (accepted.ok && accepted.value) {
+    assert.deepEqual(normalizeAudioUrl(accepted.value), accepted);
   }
 });
 
@@ -124,9 +133,18 @@ test("normalizeIntroVideo: parses YouTube URLs/IDs, accepts media.theabugida.org
     "javascript:alert(1)",
     "just some random words",
     "https://media.theabugida.org/video/../secret.mp4",
+    `video/${"v".repeat(495)}.mp4`,
   ]) {
     const res = normalizeIntroVideo(bad);
     assert.equal(res.ok, false, `expected intro video "${bad}" to be rejected`);
+  }
+
+  // Every accepted R2 video key must round-trip cleanly as a canonical URL.
+  const maxVideoKey = `video/${"v".repeat(512 - MEDIA_ORIGIN.length - "/video/.mp4".length)}.mp4`;
+  const acceptedVideo = normalizeIntroVideo(maxVideoKey);
+  assert.equal(acceptedVideo.ok, true);
+  if (acceptedVideo.ok && acceptedVideo.value.introVideoUrl) {
+    assert.deepEqual(normalizeIntroVideo(acceptedVideo.value.introVideoUrl), acceptedVideo);
   }
 });
 

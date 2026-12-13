@@ -64,11 +64,11 @@ export function LessonEditor({
   const [introTranscript, setIntroTranscript] = useState(lesson.introTranscript ?? "");
   const [selectedIds, setSelectedIds] = useState<string[]>(lesson.characterIds);
 
-  // Track ONLY characters explicitly edited in this tab, plus short-lived optimistic values
-  // cleared once refreshed server props arrive. Untouched characters always follow server props
-  // so another admin's edits are never marked dirty or overwritten by unrelated saves.
-  const [charEditsById, setCharEditsById] = useState<Record<string, CharDraft>>({});
-  const [optimisticChars, setOptimisticChars] = useState<Record<string, CharDraft>>({});
+  // Track ONLY individual character fields explicitly edited in this tab, plus short-lived
+  // optimistic values cleared once refreshed server props arrive. Untouched fields always follow
+  // server props so concurrent edits to another field or character are never overwritten.
+  const [charEditsById, setCharEditsById] = useState<Record<string, Partial<CharDraft>>>({});
+  const [optimisticChars, setOptimisticChars] = useState<Record<string, Partial<CharDraft>>>({});
   const [prevCharacters, setPrevCharacters] = useState(characters);
   if (characters !== prevCharacters) {
     setPrevCharacters(characters);
@@ -77,11 +77,23 @@ export function LessonEditor({
     }
   }
 
-  const getBaselineDraft = (cid: string): CharDraft =>
-    optimisticChars[cid] ?? serverDraftFor(characters, cid);
+  const getBaselineDraft = (cid: string): CharDraft => {
+    const server = serverDraftFor(characters, cid);
+    const optimistic = optimisticChars[cid];
+    return {
+      romanization: optimistic?.romanization ?? server.romanization,
+      audioUrl: optimistic?.audioUrl ?? server.audioUrl,
+    };
+  };
 
-  const getDisplayDraft = (cid: string): CharDraft =>
-    charEditsById[cid] ?? getBaselineDraft(cid);
+  const getDisplayDraft = (cid: string): CharDraft => {
+    const baseline = getBaselineDraft(cid);
+    const edit = charEditsById[cid];
+    return {
+      romanization: edit?.romanization ?? baseline.romanization,
+      audioUrl: edit?.audioUrl ?? baseline.audioUrl,
+    };
+  };
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const parsedYouTubeId = useMemo(() => extractYouTubeVideoId(introVideoUrl), [introVideoUrl]);
@@ -135,15 +147,19 @@ export function LessonEditor({
     setFeedback(null);
     const baseline = getBaselineDraft(cid);
     setCharEditsById((prev) => {
-      const current = prev[cid] ?? baseline;
-      const updated: CharDraft = { ...current, [field]: value };
-      if (updated.romanization === baseline.romanization && updated.audioUrl === baseline.audioUrl) {
+      const current: Partial<CharDraft> = { ...(prev[cid] ?? {}) };
+      if (value === baseline[field]) {
+        delete current[field];
+      } else {
+        current[field] = value;
+      }
+      if (current.romanization === undefined && current.audioUrl === undefined) {
         if (!(cid in prev)) return prev;
         const next = { ...prev };
         delete next[cid];
         return next;
       }
-      return { ...prev, [cid]: updated };
+      return { ...prev, [cid]: current };
     });
   };
 
@@ -161,11 +177,11 @@ export function LessonEditor({
     for (const cid of selectedIds) {
       const edit = charEditsById[cid];
       if (!edit || !characters[cid]) continue;
-      characterEdits.push({
-        id: cid,
-        romanization: edit.romanization,
-        audioUrl: edit.audioUrl,
-      });
+      if (edit.romanization === undefined && edit.audioUrl === undefined) continue;
+      const patch: CharacterEditInput = { id: cid };
+      if (edit.romanization !== undefined) patch.romanization = edit.romanization;
+      if (edit.audioUrl !== undefined) patch.audioUrl = edit.audioUrl;
+      characterEdits.push(patch);
     }
 
     startTransition(async () => {
@@ -196,20 +212,30 @@ export function LessonEditor({
         if (normTranscript.ok) setIntroTranscript(normTranscript.value ?? "");
 
         if (characterEdits.length > 0) {
-          const savedOptimistic: Record<string, CharDraft> = {};
+          const savedOptimistic: Record<string, Partial<CharDraft>> = {};
           const savedIds = new Set<string>();
           for (const edit of characterEdits) {
             savedIds.add(edit.id);
-            const normRom = normalizeRomanization(edit.romanization);
-            const normAudio = normalizeAudioUrl(edit.audioUrl);
-            if (normRom.ok && normAudio.ok) {
-              savedOptimistic[edit.id] = {
-                romanization: normRom.value,
-                audioUrl: normAudio.value ?? "",
-              };
+            const patch: Partial<CharDraft> = {};
+            if (edit.romanization !== undefined) {
+              const normRom = normalizeRomanization(edit.romanization);
+              if (normRom.ok) patch.romanization = normRom.value;
+            }
+            if (edit.audioUrl !== undefined) {
+              const normAudio = normalizeAudioUrl(edit.audioUrl);
+              if (normAudio.ok) patch.audioUrl = normAudio.value ?? "";
+            }
+            if (patch.romanization !== undefined || patch.audioUrl !== undefined) {
+              savedOptimistic[edit.id] = patch;
             }
           }
-          setOptimisticChars((prev) => ({ ...prev, ...savedOptimistic }));
+          setOptimisticChars((prev) => {
+            const next = { ...prev };
+            for (const [cid, patch] of Object.entries(savedOptimistic)) {
+              next[cid] = { ...(next[cid] ?? {}), ...patch };
+            }
+            return next;
+          });
           setCharEditsById((prev) => {
             const next = { ...prev };
             for (const cid of savedIds) delete next[cid];
@@ -268,7 +294,7 @@ export function LessonEditor({
             href={`/lessons/${lesson.id}`}
             className={buttonVariants({ variant: "outline" })}
           >
-            <ExternalLink /> Preview lesson
+            <ExternalLink /> {lesson.status === "draft" ? "Preview draft" : "View live lesson"}
           </Link>
           <Button type="submit" disabled={isPending}>
             <Save /> {isPending ? "Saving…" : "Save lesson"}

@@ -12,8 +12,14 @@ export type LessonStatusValue = "draft" | "published";
 
 export interface CharacterEditInput {
   id: string;
-  romanization: string;
-  audioUrl: string;
+  romanization?: string;
+  audioUrl?: string;
+}
+
+export interface CharacterUpdatePatch {
+  id: string;
+  romanization?: string;
+  audioUrl?: string | null;
 }
 
 export interface SaveLessonInput {
@@ -66,7 +72,7 @@ export interface FidelAdminTx {
     updatedAt: Date,
   ): Promise<void>;
   replaceLessonCharacters(lessonId: string, characterIds: readonly string[]): Promise<void>;
-  updateCharacter(input: { id: string; romanization: string; audioUrl: string | null }): Promise<boolean>;
+  updateCharacter(input: CharacterUpdatePatch): Promise<boolean>;
 }
 
 export interface FidelAdminStore {
@@ -111,34 +117,47 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 function normalizeCharacterEdits(
   edits: unknown,
 ):
-  | { ok: true; value: Array<{ id: string; romanization: string; audioUrl: string | null }> }
+  | { ok: true; value: CharacterUpdatePatch[] }
   | { ok: false; error: string } {
   if (!Array.isArray(edits)) {
     return { ok: false, error: "Character edits must be a list." };
   }
-  const deduped = new Map<string, { id: string; romanization: string; audioUrl: string | null }>();
+  const deduped = new Map<string, CharacterUpdatePatch>();
   for (const edit of edits) {
-    if (
-      !isPlainRecord(edit) ||
-      typeof edit.id !== "string" ||
-      typeof edit.romanization !== "string" ||
-      typeof edit.audioUrl !== "string"
-    ) {
-      return { ok: false, error: "Each character edit must include id, romanization, and audioUrl." };
+    if (!isPlainRecord(edit) || typeof edit.id !== "string") {
+      return { ok: false, error: "Each character edit must include a valid id." };
     }
     const id = edit.id.trim();
     if (!id) {
       return { ok: false, error: "Character ID is required." };
     }
-    const rom = normalizeRomanization(edit.romanization);
-    if (!rom.ok) {
-      return { ok: false, error: `${id}: ${rom.error}` };
+    const hasRom = edit.romanization !== undefined;
+    const hasAudio = edit.audioUrl !== undefined;
+    if (!hasRom && !hasAudio) {
+      return { ok: false, error: `${id}: At least one field (romanization or audioUrl) is required.` };
     }
-    const audio = normalizeAudioUrl(edit.audioUrl);
-    if (!audio.ok) {
-      return { ok: false, error: `${id}: ${audio.error}` };
+    const merged: CharacterUpdatePatch = { ...(deduped.get(id) ?? { id }) };
+    if (hasRom) {
+      if (typeof edit.romanization !== "string") {
+        return { ok: false, error: `${id}: Romanization must be a string.` };
+      }
+      const rom = normalizeRomanization(edit.romanization);
+      if (!rom.ok) {
+        return { ok: false, error: `${id}: ${rom.error}` };
+      }
+      merged.romanization = rom.value;
     }
-    deduped.set(id, { id, romanization: rom.value, audioUrl: audio.value });
+    if (hasAudio) {
+      if (typeof edit.audioUrl !== "string") {
+        return { ok: false, error: `${id}: Audio URL must be a string.` };
+      }
+      const audio = normalizeAudioUrl(edit.audioUrl);
+      if (!audio.ok) {
+        return { ok: false, error: `${id}: ${audio.error}` };
+      }
+      merged.audioUrl = audio.value;
+    }
+    deduped.set(id, merged);
   }
   return { ok: true, value: [...deduped.values()] };
 }
@@ -339,10 +358,14 @@ export async function toggleLessonStatusOp(
 export async function moveLessonOp(
   store: FidelAdminStore,
   adminId: string,
-  input: { id: string; direction: "up" | "down" },
+  input: { id: string; direction: "up" | "down"; expectedNeighborId?: string },
   now: Date = new Date(),
 ): Promise<AdminMutationResult<{ moved: boolean }>> {
-  if (!isPlainRecord(input) || typeof input.id !== "string") {
+  if (
+    !isPlainRecord(input) ||
+    typeof input.id !== "string" ||
+    (input.expectedNeighborId !== undefined && typeof input.expectedNeighborId !== "string")
+  ) {
     return { ok: false, error: "Lesson ID is required." };
   }
   const lessonId = input.id.trim();
@@ -359,7 +382,22 @@ export async function moveLessonOp(
     }
     const targetIndex = input.direction === "up" ? index - 1 : index + 1;
     if (targetIndex < 0 || targetIndex >= ordered.length) {
+      if (input.expectedNeighborId !== undefined) {
+        throw new RollbackError(
+          "Lesson order changed in another tab. The list has been refreshed—please try again.",
+        );
+      }
       return { moved: false };
+    }
+
+    const actualNeighbor = ordered[targetIndex];
+    if (
+      input.expectedNeighborId !== undefined &&
+      actualNeighbor?.id !== input.expectedNeighborId
+    ) {
+      throw new RollbackError(
+        "Lesson order changed in another tab. The list has been refreshed—please try again.",
+      );
     }
 
     const nextOrder = [...ordered];

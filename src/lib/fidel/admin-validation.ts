@@ -2,6 +2,7 @@ import type { Character } from "./content.ts";
 
 export const MEDIA_ORIGIN = "https://media.theabugida.org";
 const MEDIA_HOSTNAME = "media.theabugida.org";
+const MAX_MEDIA_URL_LENGTH = 512;
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
@@ -92,7 +93,9 @@ function parseMediaOriginUrl(raw: string): string | null {
   const rawPath = pathStart >= 0 ? raw.slice(pathStart) : "";
   if (!rawPath || rawPath === "/" || hasUnsafePathSegments(rawPath)) return null;
   if (!parsed.pathname || parsed.pathname === "/" || hasUnsafePathSegments(parsed.pathname)) return null;
-  return `${MEDIA_ORIGIN}${parsed.pathname}`;
+  const canonical = `${MEDIA_ORIGIN}${parsed.pathname}`;
+  if (canonical.length > MAX_MEDIA_URL_LENGTH) return null;
+  return canonical;
 }
 
 export function normalizeAudioUrl(raw: string): ValidationResult<string | null> {
@@ -100,7 +103,7 @@ export function normalizeAudioUrl(raw: string): ValidationResult<string | null> 
   if (!trimmed) {
     return { ok: true, value: null };
   }
-  if (trimmed.length > 512) {
+  if (trimmed.length > MAX_MEDIA_URL_LENGTH) {
     return { ok: false, error: "Audio URL is too long." };
   }
 
@@ -109,7 +112,7 @@ export function normalizeAudioUrl(raw: string): ValidationResult<string | null> 
     if (!normalized) {
       return {
         ok: false,
-        error: `Audio URL must be an https://${MEDIA_HOSTNAME}/ URL (or an R2 key like audio/ha.mp3).`,
+        error: `Audio URL must be an https://${MEDIA_HOSTNAME}/ URL of ${MAX_MEDIA_URL_LENGTH} characters or fewer (or an R2 key like audio/ha.mp3).`,
       };
     }
     return { ok: true, value: normalized };
@@ -126,7 +129,7 @@ export function normalizeAudioUrl(raw: string): ValidationResult<string | null> 
   if (!normalized) {
     return {
       ok: false,
-      error: `Enter a full https://${MEDIA_HOSTNAME}/ URL or an R2 audio key like audio/ha_ydfwnt.mp3.`,
+      error: `Audio URL (including https://${MEDIA_HOSTNAME}/) must be ${MAX_MEDIA_URL_LENGTH} characters or fewer.`,
     };
   }
   return { ok: true, value: normalized };
@@ -178,7 +181,7 @@ export function normalizeIntroVideo(raw: string): ValidationResult<NormalizedInt
   if (!trimmed) {
     return { ok: true, value: { introVideoId: null, introVideoUrl: null } };
   }
-  if (trimmed.length > 512) {
+  if (trimmed.length > MAX_MEDIA_URL_LENGTH) {
     return { ok: false, error: "Intro video URL is too long." };
   }
 
@@ -195,7 +198,7 @@ export function normalizeIntroVideo(raw: string): ValidationResult<NormalizedInt
     if (!normalized) {
       return {
         ok: false,
-        error: `Intro video must be a YouTube HTTPS URL (or 11-character ID) or an https://${MEDIA_HOSTNAME}/ URL.`,
+        error: `Intro video must be a YouTube HTTPS URL (or 11-character ID) or an https://${MEDIA_HOSTNAME}/ URL of ${MAX_MEDIA_URL_LENGTH} characters or fewer.`,
       };
     }
     return { ok: true, value: { introVideoId: null, introVideoUrl: normalized } };
@@ -212,7 +215,7 @@ export function normalizeIntroVideo(raw: string): ValidationResult<NormalizedInt
   if (!normalized) {
     return {
       ok: false,
-      error: `Intro video must be a YouTube HTTPS URL (or 11-character ID) or an https://${MEDIA_HOSTNAME}/ URL.`,
+      error: `Intro video URL (including https://${MEDIA_HOSTNAME}/) must be ${MAX_MEDIA_URL_LENGTH} characters or fewer.`,
     };
   }
   return { ok: true, value: { introVideoId: null, introVideoUrl: normalized } };

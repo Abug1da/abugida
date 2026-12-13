@@ -60,6 +60,7 @@ export async function toggleLessonStatusAction(input: {
 export async function moveLessonAction(input: {
   id: string;
   direction: "up" | "down";
+  expectedNeighborId?: string;
 }): Promise<AdminMutationResult<{ moved: boolean }>> {
   const viewer = await getViewer();
   if (!viewer?.isAdmin) return ADMIN_ACCESS_DENIED;

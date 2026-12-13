@@ -77,13 +77,14 @@ export function LessonList({
     });
   };
 
-  const handleMove = (id: string, direction: "up" | "down") => {
+  const handleMove = (id: string, direction: "up" | "down", expectedNeighborId?: string) => {
     setFeedback(null);
     startTransition(async () => {
       try {
-        const result = await moveLessonAction({ id, direction });
+        const result = await moveLessonAction({ id, direction, expectedNeighborId });
         if (!result.ok) {
           setFeedback({ kind: "error", message: result.error, problems: result.problems });
+          router.refresh();
           return;
         }
         router.refresh();
@@ -241,7 +242,7 @@ export function LessonList({
                   size="icon-sm"
                   aria-label={`Move ${lesson.title} up`}
                   disabled={isPending || index === 0}
-                  onClick={() => handleMove(lesson.id, "up")}
+                  onClick={() => handleMove(lesson.id, "up", lessons[index - 1]?.id)}
                 >
                   <ArrowUp />
                 </Button>
@@ -251,7 +252,7 @@ export function LessonList({
                   size="icon-sm"
                   aria-label={`Move ${lesson.title} down`}
                   disabled={isPending || index === lessons.length - 1}
-                  onClick={() => handleMove(lesson.id, "down")}
+                  onClick={() => handleMove(lesson.id, "down", lessons[index + 1]?.id)}
                 >
                   <ArrowDown />
                 </Button>
@@ -268,7 +269,7 @@ export function LessonList({
                   href={`/lessons/${lesson.id}`}
                   className={buttonVariants({ variant: "ghost", size: "sm" })}
                 >
-                  <ExternalLink /> Preview
+                  <ExternalLink /> {lesson.status === "draft" ? "Preview" : "View live"}
                 </Link>
                 <Link
                   href={`/admin/lessons/${lesson.id}`}

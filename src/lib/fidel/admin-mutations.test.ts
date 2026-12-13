@@ -95,8 +95,8 @@ function createMemoryStore(initial: Content = seedContent()): {
         async updateCharacter({ id, romanization, audioUrl }) {
           const ch = draft.characters[id];
           if (!ch) return false;
-          ch.romanization = romanization;
-          ch.audioUrl = audioUrl;
+          if (romanization !== undefined) ch.romanization = romanization;
+          if (audioUrl !== undefined) ch.audioUrl = audioUrl;
           return true;
         },
       };
@@ -334,8 +334,25 @@ test("moveLessonOp: swaps positions, no-ops at edges, and rolls back when reorde
   const edge = await moveLessonOp(store, "admin-1", { id: "fidel-01", direction: "up" });
   assert.deepEqual(edge, { ok: true, data: { moved: false } });
 
-  const swapped = await moveLessonOp(store, "admin-1", { id: "fidel-01", direction: "down" });
+  const swapped = await moveLessonOp(store, "admin-1", {
+    id: "fidel-01",
+    direction: "down",
+    expectedNeighborId: "fidel-02",
+  });
   assert.deepEqual(swapped, { ok: true, data: { moved: true } });
+  assert.deepEqual(
+    getState().lessons.slice(0, 2).map((l) => l.id),
+    ["fidel-02", "fidel-01"],
+  );
+
+  // Stale neighbor guard rejects moves when another tab already reordered the lessons
+  const staleMove = await moveLessonOp(store, "admin-1", {
+    id: "fidel-01",
+    direction: "up",
+    expectedNeighborId: "fidel-03",
+  });
+  assert.equal(staleMove.ok, false);
+  assert.match(staleMove.error, /order changed/i);
   assert.deepEqual(
     getState().lessons.slice(0, 2).map((l) => l.id),
     ["fidel-02", "fidel-01"],
@@ -369,6 +386,21 @@ test("updateCharactersOp: updates romanizations and audio and rolls back if a pu
   assert.equal(getState().characters["ሀ"]?.romanization, "ha");
   assert.equal(getState().characters["ሀ"]?.audioUrl, "https://media.theabugida.org/audio/ha_new.mp3");
   assert.equal(getState().characters["ሁ"]?.audioUrl, null);
+
+  // Partial field updates only touch the edited column so concurrent edits to the other column are preserved
+  const partialRom = await updateCharactersOp(store, {
+    edits: [{ id: "ሀ", romanization: "hā" }],
+  });
+  assert.deepEqual(partialRom, { ok: true, data: { updated: 1 } });
+  assert.equal(getState().characters["ሀ"]?.romanization, "hā");
+  assert.equal(getState().characters["ሀ"]?.audioUrl, "https://media.theabugida.org/audio/ha_new.mp3");
+
+  const partialAudio = await updateCharactersOp(store, {
+    edits: [{ id: "ሀ", audioUrl: "audio/ha_v2.mp3" }],
+  });
+  assert.deepEqual(partialAudio, { ok: true, data: { updated: 1 } });
+  assert.equal(getState().characters["ሀ"]?.romanization, "hā");
+  assert.equal(getState().characters["ሀ"]?.audioUrl, "https://media.theabugida.org/audio/ha_v2.mp3");
 
   const before = getState();
   const firstLesson = before.lessons[0];

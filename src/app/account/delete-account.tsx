@@ -46,12 +46,12 @@ export function DeleteAccount() {
           required
           aria-invalid={!!error}
           aria-describedby={error ? "delete-error" : undefined}
-          className="h-10"
+          className="h-11"
         />
       </div>
       {/* A second, deliberate step, since a password manager can fill the password in. */}
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" name="confirm" required className="mt-0.5 size-4 shrink-0 accent-destructive" />
+      <label className="flex min-h-11 items-start gap-2.5 py-1 text-sm">
+        <input type="checkbox" name="confirm" required className="mt-0.5 size-5 shrink-0 accent-destructive" />
         <span>I understand this deletes my account and progress for good.</span>
       </label>
       {error && (

@@ -104,7 +104,7 @@ export function Quiz(props: {
         <p className="font-medium">{s.question.instruction}</p>
         <span className="text-sm text-muted-foreground">{s.remaining} left</span>
       </div>
-      <p lang={s.question.promptIsFidel ? "am" : undefined} className={cn("text-center", s.question.promptIsFidel ? "font-fidel text-7xl" : "text-4xl font-semibold")}>
+      <p lang={s.question.promptIsFidel ? "am" : undefined} className={cn("text-center", s.question.promptIsFidel ? "font-fidel text-7xl leading-snug" : "text-4xl font-semibold")}>
         {s.question.prompt}
       </p>
       <div className="grid grid-cols-2 gap-3">
@@ -132,7 +132,7 @@ export function Quiz(props: {
           );
         })}
       </div>
-      <div className="flex min-h-9 items-center justify-between gap-4" aria-live="polite">
+      <div className="flex min-h-11 items-center justify-between gap-4" aria-live="polite">
         {s.result && (
           <>
             <span className={s.result.correct ? "text-primary" : "text-destructive"}>{s.result.correct ? "Correct" : "Not quite."}</span>

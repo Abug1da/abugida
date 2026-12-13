@@ -63,7 +63,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
             <p ref={doneRef} tabIndex={-1} role="status" className="outline-none">
               Your password is changed, and you&apos;ve been signed out everywhere. Log in with your new password.
             </p>
-            <Link href="/login" className="font-medium text-primary underline underline-offset-4">
+            <Link href="/login" className="inline-flex min-h-11 items-center self-start font-medium text-primary underline underline-offset-4">
               Log in
             </Link>
           </div>
@@ -80,7 +80,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
                 required
                 aria-invalid={!!error}
                 aria-describedby={error ? "reset-error" : undefined}
-                className="h-10"
+                className="h-11"
               />
             </div>
             {error && (
@@ -93,7 +93,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
                 )}
               </p>
             )}
-            <Button type="submit" disabled={pending} className="h-10 text-base">
+            <Button type="submit" disabled={pending} className="h-11 text-base">
               {pending ? "One moment…" : "Save new password"}
             </Button>
           </form>

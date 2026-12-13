@@ -10,7 +10,7 @@ export function LearnCards({ cards }: { cards: Card[] }) {
     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
       {cards.map((c) => (
         <li key={c.fidel} className="flex flex-col items-center gap-2 rounded-xl border p-4">
-          <span lang="am" className="font-fidel text-5xl">
+          <span lang="am" className="font-fidel text-5xl leading-snug">
             {c.fidel}
           </span>
           <span className="text-muted-foreground">{c.romanization || "—"}</span>

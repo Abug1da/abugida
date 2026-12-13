@@ -14,7 +14,7 @@ export default async function Page() {
     <main className="mx-auto flex w-full max-w-reading flex-1 flex-col gap-section px-gutter py-section">
       <section className="flex flex-col gap-2">
         <h1 className="text-3xl font-semibold tracking-tight">Your account</h1>
-        <p className="text-muted-foreground">Signed in as {session.user.email}.</p>
+        <p className="wrap-anywhere text-muted-foreground">Signed in as {session.user.email}.</p>
       </section>
 
       <section aria-labelledby="your-data" className="flex flex-col gap-2">

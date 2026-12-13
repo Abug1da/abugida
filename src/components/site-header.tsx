@@ -5,7 +5,7 @@ import { UserMenu } from "./user-menu";
 export function SiteHeader() {
   return (
     <SiteHeaderShell>
-      <Suspense fallback={<div className="h-8 w-32" />}>
+      <Suspense fallback={<div className="h-11 w-32" />}>
         <UserMenu />
       </Suspense>
     </SiteHeaderShell>

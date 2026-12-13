@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { expectNoHorizontalOverflow } from "./overflow";
 
 interface CapturedEmail {
   to: string;
@@ -289,4 +290,20 @@ test("sign-up, email verification, login, lesson test, and reload persistence", 
   await page.reload();
   await expect(progressBar).toHaveAttribute("aria-valuenow", "1");
   await expect(page.locator("main ol > li").nth(0)).toContainText("Complete");
+
+  // 9. Assert no horizontal overflow at 375px and 768px on key authenticated pages.
+  await expectNoHorizontalOverflow(page, "/profile");
+
+  await page.goto("/lessons");
+  await expect(page.getByRole("heading", { name: "The fidel" })).toBeVisible();
+  await expectNoHorizontalOverflow(page, "/lessons");
+
+  await page.locator("main ol > li").nth(0).getByRole("link").click();
+  await expect(page).toHaveURL(/\/lessons\/[^/]+$/);
+  await expect(page.locator("main ul > li").first()).toBeVisible();
+  await expectNoHorizontalOverflow(page, "lesson learn");
+
+  await page.goto("/account");
+  await expect(page.getByRole("heading", { name: "Your account", level: 1 })).toBeVisible();
+  await expectNoHorizontalOverflow(page, "/account");
 });

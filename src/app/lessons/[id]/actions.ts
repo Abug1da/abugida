@@ -11,12 +11,13 @@ import { romanizationsFor, toView, type AnswerResult, type QuestionView } from "
 
 type Start =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number; resumed: boolean }
-  | { ok: false; reason: "other-lesson" }
+  | { ok: false; reason: "other-lesson"; otherSessionId: string }
   | { ok: false; reason: "error" | "conflict"; error: string };
 
 type Resume =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number }
-  | { ok: false; reason: "none" | "other-lesson" }
+  | { ok: false; reason: "none" }
+  | { ok: false; reason: "other-lesson"; otherSessionId: string }
   | { ok: false; reason: "error"; error: string };
 
 /** Read-only resume for automatic mount/restore paths: returns the open Test only when it
@@ -42,7 +43,10 @@ export async function resumeTest(lessonId: string): Promise<Resume> {
       lessonId,
     );
     if (plan.action === "miss") {
-      return { ok: false as const, reason: plan.reason };
+      if (plan.reason === "other-lesson") {
+        return { ok: false as const, reason: "other-lesson" as const, otherSessionId: plan.otherSessionId };
+      }
+      return { ok: false as const, reason: "none" as const };
     }
     if (!existing || !head) {
       return { ok: false as const, reason: "none" as const };
@@ -59,7 +63,7 @@ export async function resumeTest(lessonId: string): Promise<Resume> {
 
 export async function startTest(
   lessonId: string,
-  options?: { restart?: boolean; expectedSessionId?: string; replaceOtherLesson?: boolean },
+  options?: { restart?: boolean; expectedSessionId?: string; replaceSessionId?: string },
 ): Promise<Start> {
   const viewer = await getViewer();
   if (!viewer) return { ok: false, reason: "error", error: "Log in to take the test." };
@@ -84,7 +88,7 @@ export async function startTest(
         lessonId,
         restart: options?.restart === true,
         expectedSessionId: typeof options?.expectedSessionId === "string" ? options.expectedSessionId : undefined,
-        replaceOtherLesson: options?.replaceOtherLesson === true,
+        replaceSessionId: typeof options?.replaceSessionId === "string" ? options.replaceSessionId : undefined,
       },
     );
 
@@ -93,7 +97,7 @@ export async function startTest(
     }
 
     if (plan.action === "other-lesson") {
-      return { ok: false as const, reason: "other-lesson" as const };
+      return { ok: false as const, reason: "other-lesson" as const, otherSessionId: plan.otherSessionId };
     }
 
     if (plan.action === "resume" && existing && head) {

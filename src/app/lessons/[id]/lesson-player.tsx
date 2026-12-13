@@ -18,9 +18,9 @@ type StartedTest = {
 };
 type Step = "learn" | "practice" | "test";
 type TestMode =
-  | { kind: "ready"; notice?: "other-lesson" }
+  | { kind: "ready"; otherSessionId?: string; staleOtherLesson?: boolean }
   | { kind: "resume" }
-  | { kind: "start"; replaceOtherLesson?: boolean };
+  | { kind: "start"; replaceSessionId?: string };
 const STEPS: { id: Step; label: string }[] = [
   { id: "learn", label: "Learn" },
   { id: "practice", label: "Practice" },
@@ -78,13 +78,13 @@ export function LessonPlayer(props: {
     setStep(next);
   };
 
-  const beginTest = (replaceOtherLesson = false) => {
+  const beginTest = (replaceSessionId?: string) => {
     activeRun.current++;
     activeSessionId.current = null;
     pendingRestartSessionId.current = null;
     setResumedMidTest(false);
     setStep("test");
-    setTestMode({ kind: "start", replaceOtherLesson });
+    setTestMode({ kind: "start", replaceSessionId });
     setRun((r) => r + 1);
   };
 
@@ -128,7 +128,10 @@ export function LessonPlayer(props: {
         if (activeRun.current === token) {
           activeSessionId.current = null;
           setResumedMidTest(false);
-          setTestMode({ kind: "ready", notice: resumed.reason === "other-lesson" ? "other-lesson" : undefined });
+          setTestMode({
+            kind: "ready",
+            otherSessionId: resumed.reason === "other-lesson" ? resumed.otherSessionId : undefined,
+          });
         }
         // Quiz unmounts on the next render when testMode switches to "ready".
         return new Promise<QuizStart>(() => {});
@@ -145,18 +148,21 @@ export function LessonPlayer(props: {
     }
 
     const expectedSessionId = pendingRestartSessionId.current;
+    const replaceSessionId = testMode.kind === "start" ? testMode.replaceSessionId : undefined;
     const started = expectedSessionId
       ? await startTest(props.lessonId, { restart: true, expectedSessionId })
-      : await startTest(props.lessonId, {
-          replaceOtherLesson: testMode.kind === "start" && testMode.replaceOtherLesson === true,
-        });
+      : await startTest(props.lessonId, replaceSessionId ? { replaceSessionId } : undefined);
     if (!started.ok) {
       if (started.reason === "other-lesson") {
         if (activeRun.current === token) {
           activeSessionId.current = null;
           pendingRestartSessionId.current = null;
           setResumedMidTest(false);
-          setTestMode({ kind: "ready", notice: "other-lesson" });
+          setTestMode({
+            kind: "ready",
+            otherSessionId: started.otherSessionId,
+            staleOtherLesson: Boolean(replaceSessionId),
+          });
         }
         // Quiz unmounts on the next render when testMode switches to "ready".
         return new Promise<QuizStart>(() => {});
@@ -209,7 +215,7 @@ export function LessonPlayer(props: {
           finishedLabel="Practice again"
           onRestart={() => setRun((r) => r + 1)}
           extra={() => (
-            <Button variant="outline" onClick={() => beginTest(false)}>
+            <Button variant="outline" onClick={() => beginTest()}>
               Take the test
             </Button>
           )}
@@ -227,14 +233,16 @@ export function LessonPlayer(props: {
                 : `Score ${PASS_SCORE_PERCENT}% or more to unlock the next lesson.`}{" "}
               Only your first answer to each question counts.
             </p>
-            {testMode.notice === "other-lesson" && (
+            {testMode.otherSessionId && (
               <p className="text-sm text-muted-foreground">
-                You have an unfinished test in another lesson. Starting this test will replace it.
+                {testMode.staleOtherLesson
+                  ? "A newer unfinished test is open in another lesson. Starting this test will replace it."
+                  : "You have an unfinished test in another lesson. Starting this test will replace it."}
               </p>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => beginTest(testMode.notice === "other-lesson")}>Take the test</Button>
-              {testMode.notice === "other-lesson" && (
+              <Button onClick={() => beginTest(testMode.otherSessionId)}>Take the test</Button>
+              {testMode.otherSessionId && (
                 <Link href="/lessons" className={buttonVariants({ variant: "outline" })}>
                   Back to lessons
                 </Link>
@@ -264,7 +272,7 @@ export function LessonPlayer(props: {
               </div>
             }
             finishedLabel="Take the test again"
-            onRestart={() => beginTest(false)}
+            onRestart={() => beginTest()}
             onRetry={retryTest}
             extra={(done) =>
               // "Next lesson" only once it's actually unlocked; the server reports the current next lesson.

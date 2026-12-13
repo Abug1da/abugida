@@ -225,11 +225,11 @@ test('planTestResume: only resumes matching open session and never replaces anot
   )
   assert.deepEqual(
     planTestResume({ id: 's2', lessonId: 'fidel-02', hasQuestion: true }, 'fidel-01'),
-    { action: 'miss', reason: 'other-lesson' },
+    { action: 'miss', reason: 'other-lesson', otherSessionId: 's2' },
   )
 })
 
-test('planTestStart: resumes matching open session, guards another lesson unless confirmed, and creates when none or empty', () => {
+test('planTestStart: resumes matching open session, guards another lesson by session ID, and creates when none or empty', () => {
   assert.deepEqual(planTestStart(null, { lessonId: 'fidel-01' }), { action: 'create' })
   assert.deepEqual(
     planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-01' }),
@@ -243,17 +243,18 @@ test('planTestStart: resumes matching open session, guards another lesson unless
     planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: false }, { lessonId: 'fidel-02' }),
     { action: 'create' },
   )
-  // Another lesson's live open test must never be replaced without explicit confirmation.
+  // Another lesson's live open test must never be replaced without confirming its exact session ID.
   assert.deepEqual(
     planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-02' }),
-    { action: 'other-lesson' },
+    { action: 'other-lesson', otherSessionId: 's1' },
+  )
+  // Stale confirmation for an older session ID must not delete a newer unfinished attempt.
+  assert.deepEqual(
+    planTestStart({ id: 's2', lessonId: 'fidel-03', hasQuestion: true }, { lessonId: 'fidel-02', replaceSessionId: 's1' }),
+    { action: 'other-lesson', otherSessionId: 's2' },
   )
   assert.deepEqual(
-    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-02', replaceOtherLesson: false }),
-    { action: 'other-lesson' },
-  )
-  assert.deepEqual(
-    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-02', replaceOtherLesson: true }),
+    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-02', replaceSessionId: 's1' }),
     { action: 'create' },
   )
 })

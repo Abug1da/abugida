@@ -34,7 +34,7 @@ export default async function AdminLessonEditPage({ params }: PageProps<"/admin/
     <LessonEditor
       key={lesson.id}
       lesson={lesson}
-      initialUpdatedAt={lessonMeta[lesson.id]?.updatedAt}
+      initialUpdatedAt={lessonMeta[lesson.id]?.updatedAt ?? ""}
       hasLaterCompleted={laterCompleted}
       families={families}
       characters={content.characters}

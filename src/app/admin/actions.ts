@@ -46,7 +46,7 @@ export async function createLessonAction(input: {
 export async function toggleLessonStatusAction(input: {
   id: string;
   status: LessonStatusValue;
-  expectedUpdatedAt?: string;
+  expectedUpdatedAt: string;
 }): Promise<AdminMutationResult<{ id: string; status: LessonStatusValue }>> {
   const viewer = await getViewer();
   if (!viewer?.isAdmin) return ADMIN_ACCESS_DENIED;

@@ -39,12 +39,16 @@ export function normalizeLessonSlug(raw: string): ValidationResult<string> {
 }
 
 export function slugifyTitle(title: string): string {
-  return title
+  const candidate = title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 64)
     .replace(/-+$/, "");
+  if (RESERVED_SLUGS.has(candidate)) {
+    return `${candidate}-lesson`;
+  }
+  return candidate;
 }
 
 export function normalizeLessonTitle(raw: string): ValidationResult<string> {
@@ -60,8 +64,8 @@ export function normalizeLessonTitle(raw: string): ValidationResult<string> {
 
 export function normalizeRomanization(raw: string): ValidationResult<string> {
   const value = raw.trim().normalize("NFC");
-  if (!value) {
-    return { ok: false, error: "Romanization cannot be empty." };
+  if (!value || /[\p{Cc}\p{Cf}]/u.test(value) || !/[^\p{C}\p{Z}]/u.test(value)) {
+    return { ok: false, error: "Romanization must contain visible text." };
   }
   if (value.length > 32) {
     return { ok: false, error: "Romanization must be 32 characters or fewer." };

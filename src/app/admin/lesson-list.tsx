@@ -99,7 +99,7 @@ export function LessonList({
 
   const handleToggleStatus = (lesson: Lesson) => {
     const nextStatus = lesson.status === "published" ? "draft" : "published";
-    const expectedUpdatedAt = lessonMeta[lesson.id]?.updatedAt;
+    const expectedUpdatedAt = lessonMeta[lesson.id]?.updatedAt ?? "";
     setFeedback(null);
     startTransition(async () => {
       try {

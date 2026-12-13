@@ -47,7 +47,7 @@ export function LessonEditor({
   ownerByChar,
 }: {
   lesson: Lesson;
-  initialUpdatedAt?: string;
+  initialUpdatedAt: string;
   hasLaterCompleted: boolean;
   families: Array<{ id: string; position: number }>;
   characters: Record<string, Character>;
@@ -57,7 +57,7 @@ export function LessonEditor({
   const [isPending, startTransition] = useTransition();
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
 
-  const [expectedUpdatedAt, setExpectedUpdatedAt] = useState<string | undefined>(initialUpdatedAt);
+  const [expectedUpdatedAt, setExpectedUpdatedAt] = useState<string>(initialUpdatedAt);
   const [title, setTitle] = useState(lesson.title);
   const [status, setStatus] = useState<LessonStatusValue>(lesson.status);
   const [introVideoUrl, setIntroVideoUrl] = useState(lesson.introVideoUrl ?? "");

@@ -189,7 +189,7 @@ test("saveLessonOp: rejects stale save when another admin updated or unpublished
   const unpublished = await toggleLessonStatusOp(
     store,
     "admin-2",
-    { id: lesson9.id, status: "draft" },
+    { id: lesson9.id, status: "draft", expectedUpdatedAt: INITIAL_UPDATED_AT.toISOString() },
     unpublishTime,
   );
   assert.equal(unpublished.ok, true);
@@ -228,6 +228,7 @@ test("saveLessonOp: rejects character owned by another lesson and rolls back all
     introVideoUrl: "",
     introTranscript: "",
     characterIds: [...lesson1.characterIds, stolenChar],
+    expectedUpdatedAt: INITIAL_UPDATED_AT.toISOString(),
   });
 
   assert.equal(res.ok, false);
@@ -248,6 +249,7 @@ test("saveLessonOp: rolls back if publishing an empty lesson or collapsing sound
     introVideoUrl: "",
     introTranscript: "",
     characterIds: [],
+    expectedUpdatedAt: INITIAL_UPDATED_AT.toISOString(),
   });
   assert.equal(emptyPublish.ok, false);
   assert.ok(emptyPublish.problems?.some((p) => /teaches no characters/i.test(p)));
@@ -261,6 +263,7 @@ test("saveLessonOp: rolls back if publishing an empty lesson or collapsing sound
     introTranscript: "",
     characterIds: lesson1.characterIds,
     characterEdits: lesson1.characterIds.map((id) => ({ id, romanization: "same", audioUrl: "" })),
+    expectedUpdatedAt: INITIAL_UPDATED_AT.toISOString(),
   });
   assert.equal(collapsedSounds.ok, false);
   assert.ok(collapsedSounds.problems?.some((p) => /needs at least 3 other sounds/i.test(p)));
@@ -291,6 +294,7 @@ test("saveLessonOp: NFC-normalizes romanizations so canonically equivalent readi
       { id: c2, romanization: "b", audioUrl: "" },
       { id: c3, romanization: "c", audioUrl: "" },
     ],
+    expectedUpdatedAt: INITIAL_UPDATED_AT.toISOString(),
   });
 
   assert.equal(res.ok, false);
@@ -299,19 +303,34 @@ test("saveLessonOp: NFC-normalizes romanizations so canonically equivalent readi
 });
 
 test("toggleLessonStatusOp: publishes valid drafts, unpublishes safely, and rolls back invalid transitions", async () => {
-  const { store, getState } = createMemoryStore();
+  const { store, getState, getUpdatedAt } = createMemoryStore();
+  const createdAt = new Date("2026-12-02T00:00:00.000Z");
 
-  await createLessonOp(store, "admin-1", { id: "fidel-draft", title: "Draft Lesson" });
-  const badPublish = await toggleLessonStatusOp(store, "admin-1", { id: "fidel-draft", status: "published" });
+  await createLessonOp(store, "admin-1", { id: "fidel-draft", title: "Draft Lesson" }, createdAt);
+  const badPublish = await toggleLessonStatusOp(store, "admin-1", {
+    id: "fidel-draft",
+    status: "published",
+    expectedUpdatedAt: createdAt.toISOString(),
+  });
   assert.equal(badPublish.ok, false);
   assert.ok(badPublish.problems?.some((p) => /teaches no characters/i.test(p)));
   assert.equal(getState().lessons.find((l) => l.id === "fidel-draft")?.status, "draft");
 
-  const unpub = await toggleLessonStatusOp(store, "admin-1", { id: "fidel-09", status: "draft" });
+  const unpub = await toggleLessonStatusOp(store, "admin-1", {
+    id: "fidel-09",
+    status: "draft",
+    expectedUpdatedAt: INITIAL_UPDATED_AT.toISOString(),
+  });
   assert.deepEqual(unpub, { ok: true, data: { id: "fidel-09", status: "draft" } });
   assert.equal(getState().lessons.find((l) => l.id === "fidel-09")?.status, "draft");
 
-  const repub = await toggleLessonStatusOp(store, "admin-1", { id: "fidel-09", status: "published" });
+  const afterUnpub = getUpdatedAt("fidel-09");
+  assert.ok(afterUnpub, "expected updatedAt after unpublishing fidel-09");
+  const repub = await toggleLessonStatusOp(store, "admin-1", {
+    id: "fidel-09",
+    status: "published",
+    expectedUpdatedAt: afterUnpub.toISOString(),
+  });
   assert.deepEqual(repub, { ok: true, data: { id: "fidel-09", status: "published" } });
   assert.equal(getState().lessons.find((l) => l.id === "fidel-09")?.status, "published");
 });
@@ -374,7 +393,11 @@ test("toggleLessonStatusOp: blocks unpublishing lesson 1 when lesson 2 depends o
   const { store, getState } = createMemoryStore(custom);
   const before = getState();
 
-  const res = await toggleLessonStatusOp(store, "admin-1", { id: l1.id, status: "draft" });
+  const res = await toggleLessonStatusOp(store, "admin-1", {
+    id: l1.id,
+    status: "draft",
+    expectedUpdatedAt: INITIAL_UPDATED_AT.toISOString(),
+  });
   assert.equal(res.ok, false);
   assert.ok(res.problems?.some((p) => /needs at least 3 other sounds/i.test(p)));
   assert.deepEqual(getState(), before);
@@ -491,8 +514,22 @@ test("admin mutations: reject malformed runtime payloads safely without throwing
   );
   assert.equal(badSave.ok, false);
 
+  const missingSaveToken = await saveLessonOp(
+    store,
+    "admin-1",
+    { id: "fidel-01", title: "No token", status: "published", introVideoUrl: "", introTranscript: "", characterIds: [] } as never,
+  );
+  assert.equal(missingSaveToken.ok, false);
+
   const badToggle = await toggleLessonStatusOp(store, "admin-1", { id: "fidel-01", status: "archived" } as never);
   assert.equal(badToggle.ok, false);
+
+  const missingToggleToken = await toggleLessonStatusOp(
+    store,
+    "admin-1",
+    { id: "fidel-09", status: "draft" } as never,
+  );
+  assert.equal(missingToggleToken.ok, false);
 
   const badMove = await moveLessonOp(store, "admin-1", { id: "fidel-01", direction: "sideways" } as never);
   assert.equal(badMove.ok, false);

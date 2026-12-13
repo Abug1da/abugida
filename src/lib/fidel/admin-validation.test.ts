@@ -37,6 +37,10 @@ test("slugifyTitle: converts lesson titles into URL-safe slugs and trims trailin
   const exact64 = slugifyTitle("a".repeat(64));
   assert.equal(exact64, "a".repeat(64));
   assert.equal(normalizeLessonSlug(exact64).ok, true);
+
+  const reserved = slugifyTitle("Prototype");
+  assert.equal(reserved, "prototype-lesson");
+  assert.equal(normalizeLessonSlug(reserved).ok, true);
 });
 
 test("normalizeLessonTitle & normalizeRomanization: trim, NFC-normalize, and enforce bounds", () => {
@@ -47,6 +51,8 @@ test("normalizeLessonTitle & normalizeRomanization: trim, NFC-normalize, and enf
   assert.deepEqual(normalizeRomanization("  t’e  "), { ok: true, value: "t’e" });
   assert.deepEqual(normalizeRomanization("a\u0304"), { ok: true, value: "\u0101" });
   assert.equal(normalizeRomanization("  ").ok, false);
+  assert.equal(normalizeRomanization("\u200B").ok, false);
+  assert.equal(normalizeRomanization("a\u200Bb").ok, false);
   assert.equal(normalizeRomanization("x".repeat(33)).ok, false);
 });
 
@@ -86,11 +92,10 @@ test("normalizeAudioUrl: accepts blank, media.theabugida.org URLs, and R2 keys; 
 
   // Every accepted R2 key must round-trip cleanly through normalizeAudioUrl as a canonical URL.
   const maxKey = `audio/${"a".repeat(512 - MEDIA_ORIGIN.length - "/audio/.mp3".length)}.mp3`;
+  const expectedAudioUrl = `${MEDIA_ORIGIN}/${maxKey}`;
   const accepted = normalizeAudioUrl(maxKey);
-  assert.equal(accepted.ok, true);
-  if (accepted.ok && accepted.value) {
-    assert.deepEqual(normalizeAudioUrl(accepted.value), accepted);
-  }
+  assert.deepEqual(accepted, { ok: true, value: expectedAudioUrl });
+  assert.deepEqual(normalizeAudioUrl(expectedAudioUrl), accepted);
 });
 
 test("normalizeIntroVideo: parses YouTube URLs/IDs, accepts media.theabugida.org video URLs/keys, rejects others", () => {
@@ -141,11 +146,13 @@ test("normalizeIntroVideo: parses YouTube URLs/IDs, accepts media.theabugida.org
 
   // Every accepted R2 video key must round-trip cleanly as a canonical URL.
   const maxVideoKey = `video/${"v".repeat(512 - MEDIA_ORIGIN.length - "/video/.mp4".length)}.mp4`;
+  const expectedVideoUrl = `${MEDIA_ORIGIN}/${maxVideoKey}`;
   const acceptedVideo = normalizeIntroVideo(maxVideoKey);
-  assert.equal(acceptedVideo.ok, true);
-  if (acceptedVideo.ok && acceptedVideo.value.introVideoUrl) {
-    assert.deepEqual(normalizeIntroVideo(acceptedVideo.value.introVideoUrl), acceptedVideo);
-  }
+  assert.deepEqual(acceptedVideo, {
+    ok: true,
+    value: { introVideoId: null, introVideoUrl: expectedVideoUrl },
+  });
+  assert.deepEqual(normalizeIntroVideo(expectedVideoUrl), acceptedVideo);
 });
 
 test("normalizeIntroTranscript: trims blank to null and rejects oversized text", () => {

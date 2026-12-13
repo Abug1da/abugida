@@ -30,7 +30,7 @@ export interface SaveLessonInput {
   introTranscript: string;
   characterIds: string[];
   characterEdits?: CharacterEditInput[];
-  expectedUpdatedAt?: string;
+  expectedUpdatedAt: string;
 }
 
 export type AdminMutationResult<T = undefined> =
@@ -221,7 +221,8 @@ export async function saveLessonOp(
     typeof input.introVideoUrl !== "string" ||
     typeof input.introTranscript !== "string" ||
     !Array.isArray(input.characterIds) ||
-    (input.expectedUpdatedAt !== undefined && typeof input.expectedUpdatedAt !== "string")
+    typeof input.expectedUpdatedAt !== "string" ||
+    !input.expectedUpdatedAt.trim()
   ) {
     return { ok: false, error: "Invalid lesson payload." };
   }
@@ -259,10 +260,7 @@ export async function saveLessonOp(
       throw new RollbackError("Lesson not found.");
     }
 
-    if (
-      input.expectedUpdatedAt !== undefined &&
-      existing.updatedAt.toISOString() !== input.expectedUpdatedAt
-    ) {
+    if (existing.updatedAt.toISOString() !== input.expectedUpdatedAt) {
       throw new RollbackError(
         "This lesson was modified by another admin since you opened it. Reload the page before saving.",
       );
@@ -327,15 +325,16 @@ export async function saveLessonOp(
 export async function toggleLessonStatusOp(
   store: FidelAdminStore,
   adminId: string,
-  input: { id: string; status: LessonStatusValue; expectedUpdatedAt?: string },
+  input: { id: string; status: LessonStatusValue; expectedUpdatedAt: string },
   now: Date = new Date(),
 ): Promise<AdminMutationResult<{ id: string; status: LessonStatusValue }>> {
   if (
     !isPlainRecord(input) ||
     typeof input.id !== "string" ||
-    (input.expectedUpdatedAt !== undefined && typeof input.expectedUpdatedAt !== "string")
+    typeof input.expectedUpdatedAt !== "string" ||
+    !input.expectedUpdatedAt.trim()
   ) {
-    return { ok: false, error: "Lesson ID is required." };
+    return { ok: false, error: "Lesson ID and revision token are required." };
   }
   const lessonId = input.id.trim();
   if (!lessonId) return { ok: false, error: "Lesson ID is required." };
@@ -348,10 +347,7 @@ export async function toggleLessonStatusOp(
     if (!existing || existing.module !== "fidel") {
       throw new RollbackError("Lesson not found.");
     }
-    if (
-      input.expectedUpdatedAt !== undefined &&
-      existing.updatedAt.toISOString() !== input.expectedUpdatedAt
-    ) {
+    if (existing.updatedAt.toISOString() !== input.expectedUpdatedAt) {
       throw new RollbackError(
         "This lesson was modified in another tab. The list has been refreshed—review the latest version before changing its status.",
       );

@@ -123,9 +123,8 @@ jobs:
     name: Smoke
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: write # only for the sticky walkthrough-video comment on visual PRs
+    outputs:
+      walkthrough-comment: ${{ steps.summary.outputs.comment }}
     services:
       postgres:
         image: postgres:17-alpine
@@ -176,8 +175,8 @@ jobs:
               routes+=("${route:-/}")
             fi
           done < <(git diff --name-only HEAD^1 HEAD)
-          # Home, /login and /lessons are always recorded.
-          route_list=$(printf '%s\n' "${routes[@]}" | { grep -v -x -e '' -e '/' -e '/login' -e '/lessons' || true; } | sort -u | paste -sd, -)
+          # Home, /login and /lessons are always recorded; /admin needs an admin account, so it is skipped.
+          route_list=$(printf '%s\n' "${routes[@]}" | { grep -v -x -E -e '' -e '/' -e '/login' -e '/lessons' -e '/admin(/.*)?' || true; } | sort -u | paste -sd, -)
           echo "visual=$visual" >> "$GITHUB_OUTPUT"
           echo "routes=$route_list" >> "$GITHUB_OUTPUT"
           echo "Visual change: $visual; extra routes: ${route_list:-none}"
@@ -223,6 +222,7 @@ jobs:
         id: record
         if: steps.visual.outputs.visual == 'true'
         continue-on-error: true
+        timeout-minutes: 3
         env:
           RECORD_ROUTES: ${{ steps.visual.outputs.routes }}
         run: bun run test:record
@@ -239,6 +239,7 @@ jobs:
       - name: Summarize walkthrough
         id: summary
         if: steps.visual.outputs.visual == 'true'
+        continue-on-error: true
         env:
           RECORD_OUTCOME: ${{ steps.record.outcome }}
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
@@ -265,29 +266,54 @@ jobs:
                   console.log(`| ${label} ${m.viewport.width}x${m.viewport.height} | ${m.pages.map((p) => "`" + p + "`").join(" → ")} |`);
                 ' "$PWD/$manifest"
               done
+              if [[ "$RECORD_OUTCOME" != "success" ]]; then
+                echo
+                echo "> [!WARNING]"
+                echo "> The recording step did not fully succeed (outcome: $RECORD_OUTCOME). Viewports missing from the table have no video; see the run logs."
+              fi
             else
               echo "This PR changes UI files, but recording at \`${HEAD_SHA:0:7}\` failed (step outcome: $RECORD_OUTCOME), so there are no videos. See [the run]($RUN_URL) logs."
             fi
           } > "$body_file"
           cat "$body_file" >> "$GITHUB_STEP_SUMMARY"
-          echo "body_file=$body_file" >> "$GITHUB_OUTPUT"
-          if [[ -z "$ARTIFACT_URL" ]]; then
-            echo "::warning title=Walkthrough video::Recording or upload failed (record step: $RECORD_OUTCOME); Smoke still passes on the core checks."
+          {
+            echo "comment<<WALKTHROUGH_EOF"
+            cat "$body_file"
+            echo "WALKTHROUGH_EOF"
+          } >> "$GITHUB_OUTPUT"
+          if [[ -z "$ARTIFACT_URL" || "$RECORD_OUTCOME" != "success" ]]; then
+            echo "::warning title=Walkthrough video::Recording or upload did not fully succeed (record step: $RECORD_OUTCOME); Smoke still passes on the core checks."
           fi
+
+  # Posts Smoke's walkthrough report as one sticky PR comment. Kept apart from Smoke so the write-scoped
+  # token never shares a job with PR code. Not a required check.
+  walkthrough-comment:
+    name: Walkthrough comment
+    needs: smoke
+    # Fork PRs get a read-only token; Smoke's job summary still has the report.
+    if: >-
+      !cancelled() && needs.smoke.outputs.walkthrough-comment != '' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    continue-on-error: true
+    permissions:
+      pull-requests: write
+    steps:
       - name: Post sticky walkthrough comment
-        # Fork PRs get a read-only token; the job summary above still has the list.
-        if: steps.visual.outputs.visual == 'true' && github.event.pull_request.head.repo.full_name == github.repository
-        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          BODY_FILE: ${{ steps.summary.outputs.body_file }}
+          BODY: ${{ needs.smoke.outputs.walkthrough-comment }}
         run: |
           marker='<!-- smoke-walkthrough-video -->'
-          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+          body_file="$RUNNER_TEMP/body.md"
+          printf '%s\n' "$BODY" > "$body_file"
+          existing=$(gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n1)
           if [[ -n "$existing" ]]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing" -F "body=@$BODY_FILE" --jq .html_url
+            gh api -X PATCH "repos/$GH_REPO/issues/comments/$existing" -F "body=@$body_file" --jq .html_url
           else
-            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F "body=@$BODY_FILE" --jq .html_url
+            gh api -X POST "repos/$GH_REPO/issues/$PR_NUMBER/comments" -F "body=@$body_file" --jq .html_url
           fi

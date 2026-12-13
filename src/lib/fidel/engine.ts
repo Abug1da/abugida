@@ -49,15 +49,27 @@ const MASTERY_STREAK = 2 // only used to pick review items
 export const PASS_SCORE = 0.7
 export const PASS_SCORE_PERCENT = Math.round(PASS_SCORE * 100)
 
-const TYPES: QuestionType[] = ['recognize', 'produce', 'contrast']
+const TYPES: readonly QuestionType[] = ['recognize', 'produce', 'contrast']
+const typeFor = (index: number): QuestionType => TYPES[index % TYPES.length] ?? 'recognize'
 
 const isMastered = (r?: ProgressRecord) => (r?.streak ?? 0) >= MASTERY_STREAK
 
-function shuffle<T>(items: T[], rand: () => number): T[] {
+function requireCharacter(content: Content, id: string): Character {
+  const c = content.characters[id]
+  if (!c) throw new Error(`unknown character ${id}`)
+  return c
+}
+
+function shuffle<T extends NonNullable<unknown>>(items: T[], rand: () => number): T[] {
   const a = [...items]
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1))
-    ;[a[i], a[j]] = [a[j], a[i]]
+    const ai = a[i]
+    const aj = a[j]
+    if (ai !== undefined && aj !== undefined) {
+      a[i] = aj
+      a[j] = ai
+    }
   }
   return a
 }
@@ -83,18 +95,21 @@ function question(content: Content, target: Character, preferred: QuestionType, 
   const all = Object.values(content.characters)
   const knownFamilies = new Set(pool.map((c) => c.family))
   const knownHeads = all.filter((c) => c.order === 1 && knownFamilies.has(c.id))
+  const head = content.characters[target.family]
   // Row match needs a learned look-alike row, four learned rows to choose from, and a subject
   // that isn't the row head itself ("which row is ጠ from?" answers itself).
   const canContrast =
-    target.order !== 1 && knownHeads.length >= OPTION_COUNT && target.contrastFamilies.some((f) => knownFamilies.has(f))
+    Boolean(head) &&
+    target.order !== 1 &&
+    knownHeads.length >= OPTION_COUNT &&
+    target.contrastFamilies.some((f) => knownFamilies.has(f))
   const ambiguous = all.some((c) => c.id !== target.id && c.romanization === target.romanization)
 
   let type = preferred
   if (type === 'contrast' && !canContrast) type = 'produce'
   if (type === 'produce' && ambiguous) type = canContrast ? 'contrast' : 'recognize'
 
-  if (type === 'contrast') {
-    const head = content.characters[target.family]
+  if (type === 'contrast' && head) {
     const tiers = [knownHeads.filter((h) => target.contrastFamilies.includes(h.id)), knownHeads]
     return { type, subjectId: target.id, answer: head.id, options: pickOptions(head, (c) => c.id, tiers, rand), retry: false }
   }
@@ -109,15 +124,15 @@ export function createSession(content: Content, lesson: Lesson, progress: Progre
   const pool = earlierPublished(content, lesson)
     .flatMap((l) => l.characterIds)
     .concat(lesson.status === 'published' ? [] : lesson.characterIds) // previewing a draft
-    .map((id) => content.characters[id])
-  const own = shuffle(lesson.characterIds.map((id) => content.characters[id]), rand)
-  const questions = own.map((c, i) => question(content, c, TYPES[i % TYPES.length], pool, rand))
+    .map((id) => requireCharacter(content, id))
+  const own = shuffle(lesson.characterIds.map((id) => requireCharacter(content, id)), rand)
+  const questions = own.map((c, i) => question(content, c, typeFor(i), pool, rand))
   const review = pool
     .filter((c) => !lesson.characterIds.includes(c.id))
     .map((c) => ({ c, r: progress[c.id] }))
     .sort((a, b) => Number(isMastered(a.r)) - Number(isMastered(b.r)) || (a.r?.lastSeen ?? 0) - (b.r?.lastSeen ?? 0))
     .slice(0, REVIEW_COUNT)
-    .map(({ c }, i) => question(content, c, TYPES[i % TYPES.length], pool, rand))
+    .map(({ c }, i) => question(content, c, typeFor(i), pool, rand))
   return {
     lessonId: lesson.id,
     lessonCharacterIds: [...lesson.characterIds],
@@ -184,15 +199,17 @@ export function resumeTarget(
   const statuses = lessonStatuses(content, completed)
   if (openTest && openTest.remaining > 0) {
     const idx = published.findIndex((l) => l.id === openTest.lessonId)
-    if (idx >= 0 && statuses[openTest.lessonId] !== 'locked') {
-      return { kind: 'in-progress', lesson: published[idx], lessonNumber: idx + 1, remaining: openTest.remaining }
+    const openLesson = idx >= 0 ? published[idx] : undefined
+    if (openLesson && statuses[openTest.lessonId] !== 'locked') {
+      return { kind: 'in-progress', lesson: openLesson, lessonNumber: idx + 1, remaining: openTest.remaining }
     }
   }
 
   const nextIdx = published.findIndex((l) => statuses[l.id] === 'available')
-  if (nextIdx >= 0) {
+  const nextLesson = nextIdx >= 0 ? published[nextIdx] : undefined
+  if (nextLesson) {
     const hasCompleted = published.some((l) => completed.has(l.id))
-    return { kind: hasCompleted ? 'next' : 'start', lesson: published[nextIdx], lessonNumber: nextIdx + 1 }
+    return { kind: hasCompleted ? 'next' : 'start', lesson: nextLesson, lessonNumber: nextIdx + 1 }
   }
 
   return { kind: 'all-complete' }

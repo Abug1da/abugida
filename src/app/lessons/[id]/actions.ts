@@ -112,6 +112,8 @@ export async function startTest(
     }
 
     const session = createSession(access.content, access.lesson, await loadProgress(viewer.id, tx));
+    const firstQuestion = session.queue[0];
+    if (!firstQuestion) return { ok: false as const, reason: "error" as const, error: "This lesson has no questions yet." };
     const id = crypto.randomUUID();
     const state: TestSessionState = { session, step: 0, romanizations: romanizationsFor(session.queue, access.content) };
     await tx.delete(testSession).where(and(eq(testSession.userId, viewer.id), isNull(testSession.finishedAt)));
@@ -120,7 +122,7 @@ export async function startTest(
       ok: true as const,
       sessionId: id,
       step: 0,
-      question: toView(session.queue[0], state.romanizations),
+      question: toView(firstQuestion, state.romanizations),
       remaining: session.queue.length,
       resumed: false,
     };
@@ -149,13 +151,14 @@ export async function answerTest(sessionId: string, step: number, optionIndex: n
     const state = row.state;
     const question = state.session.queue[0];
     if (step !== state.step || !question) return { error: "That answer was already recorded." };
-    if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= question.options.length)
-      return { error: "Pick one of the options." };
+    const choiceId = Number.isInteger(optionIndex) ? question.options[optionIndex] : undefined;
+    if (choiceId === undefined) return { error: "Pick one of the options." };
 
-    const { correct, session } = submit(state.session, question.options[optionIndex]);
+    const { correct, session } = submit(state.session, choiceId);
     const correctIndex = question.options.indexOf(question.answer);
 
-    if (session.queue.length) {
+    const nextQuestion = session.queue[0];
+    if (nextQuestion) {
       await tx
         .update(testSession)
         .set({ state: { ...state, session, step: state.step + 1 } satisfies TestSessionState })
@@ -163,7 +166,7 @@ export async function answerTest(sessionId: string, step: number, optionIndex: n
       return {
         correct,
         correctIndex,
-        next: { question: toView(session.queue[0], state.romanizations), remaining: session.queue.length },
+        next: { question: toView(nextQuestion, state.romanizations), remaining: session.queue.length },
       };
     }
 

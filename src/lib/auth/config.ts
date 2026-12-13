@@ -31,10 +31,10 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       // see "under the cap". The send happens after commit.
       return db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${emailHash}))`);
-        const [{ sent }] = await tx.execute<{ sent: number }>(
+        const [row] = await tx.execute<{ sent: number }>(
           sql`select count(*)::int as sent from email_send where email_hash = ${emailHash} and sent_at > now() - interval '1 hour'`,
         );
-        if (sent >= cap) return false;
+        if (!row || row.sent >= cap) return false;
         await tx.insert(schema.emailSend).values({ emailHash, kind });
         return true;
       });

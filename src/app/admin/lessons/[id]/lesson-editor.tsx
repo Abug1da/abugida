@@ -33,13 +33,20 @@ interface CharDraft {
   audioUrl: string;
 }
 
+function serverDraftFor(characters: Record<string, Character>, cid: string): CharDraft {
+  const ch = characters[cid];
+  return { romanization: ch?.romanization ?? "", audioUrl: ch?.audioUrl ?? "" };
+}
+
 export function LessonEditor({
   lesson,
+  initialUpdatedAt,
   families,
   characters,
   ownerByChar,
 }: {
   lesson: Lesson;
+  initialUpdatedAt?: string;
   families: Array<{ id: string; position: number }>;
   characters: Record<string, Character>;
   ownerByChar: Record<string, { lessonId: string; title: string }>;
@@ -48,18 +55,31 @@ export function LessonEditor({
   const [isPending, startTransition] = useTransition();
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
 
+  const [expectedUpdatedAt, setExpectedUpdatedAt] = useState<string | undefined>(initialUpdatedAt);
   const [title, setTitle] = useState(lesson.title);
   const [status, setStatus] = useState<LessonStatusValue>(lesson.status);
   const [introVideoUrl, setIntroVideoUrl] = useState(lesson.introVideoUrl ?? "");
   const [introTranscript, setIntroTranscript] = useState(lesson.introTranscript ?? "");
   const [selectedIds, setSelectedIds] = useState<string[]>(lesson.characterIds);
-  const [charDrafts, setCharDrafts] = useState<Record<string, CharDraft>>(() => {
-    const initial: Record<string, CharDraft> = {};
-    for (const c of Object.values(characters)) {
-      initial[c.id] = { romanization: c.romanization, audioUrl: c.audioUrl ?? "" };
+
+  // Track ONLY characters explicitly edited in this tab, plus short-lived optimistic values
+  // cleared once refreshed server props arrive. Untouched characters always follow server props
+  // so another admin's edits are never marked dirty or overwritten by unrelated saves.
+  const [charEditsById, setCharEditsById] = useState<Record<string, CharDraft>>({});
+  const [optimisticChars, setOptimisticChars] = useState<Record<string, CharDraft>>({});
+  const [prevCharacters, setPrevCharacters] = useState(characters);
+  if (characters !== prevCharacters) {
+    setPrevCharacters(characters);
+    if (Object.keys(optimisticChars).length > 0) {
+      setOptimisticChars({});
     }
-    return initial;
-  });
+  }
+
+  const getBaselineDraft = (cid: string): CharDraft =>
+    optimisticChars[cid] ?? serverDraftFor(characters, cid);
+
+  const getDisplayDraft = (cid: string): CharDraft =>
+    charEditsById[cid] ?? getBaselineDraft(cid);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const parsedYouTubeId = useMemo(() => extractYouTubeVideoId(introVideoUrl), [introVideoUrl]);
@@ -103,6 +123,7 @@ export function LessonEditor({
     setSelectedIds((prev) => {
       const next = [...prev];
       const [moved] = next.splice(index, 1);
+      if (moved === undefined) return prev;
       next.splice(target, 0, moved);
       return next;
     });
@@ -110,10 +131,18 @@ export function LessonEditor({
 
   const updateCharField = (cid: string, field: keyof CharDraft, value: string) => {
     setFeedback(null);
-    setCharDrafts((prev) => ({
-      ...prev,
-      [cid]: { ...(prev[cid] ?? { romanization: "", audioUrl: "" }), [field]: value },
-    }));
+    const baseline = getBaselineDraft(cid);
+    setCharEditsById((prev) => {
+      const current = prev[cid] ?? baseline;
+      const updated: CharDraft = { ...current, [field]: value };
+      if (updated.romanization === baseline.romanization && updated.audioUrl === baseline.audioUrl) {
+        if (!(cid in prev)) return prev;
+        const next = { ...prev };
+        delete next[cid];
+        return next;
+      }
+      return { ...prev, [cid]: updated };
+    });
   };
 
   const playAudioPreview = (rawUrl: string) => {
@@ -128,59 +157,75 @@ export function LessonEditor({
 
     const characterEdits: CharacterEditInput[] = [];
     for (const cid of selectedIds) {
-      const original = characters[cid];
-      const draft = charDrafts[cid];
-      if (!original || !draft) continue;
-      if (draft.romanization !== original.romanization || draft.audioUrl !== (original.audioUrl ?? "")) {
-        characterEdits.push({
-          id: cid,
-          romanization: draft.romanization,
-          audioUrl: draft.audioUrl,
-        });
-      }
+      const edit = charEditsById[cid];
+      if (!edit || !characters[cid]) continue;
+      characterEdits.push({
+        id: cid,
+        romanization: edit.romanization,
+        audioUrl: edit.audioUrl,
+      });
     }
 
     startTransition(async () => {
-      const result = await saveLessonAction({
-        id: lesson.id,
-        title,
-        status,
-        introVideoUrl,
-        introTranscript,
-        characterIds: selectedIds,
-        characterEdits,
-      });
+      try {
+        const result = await saveLessonAction({
+          id: lesson.id,
+          title,
+          status,
+          introVideoUrl,
+          introTranscript,
+          characterIds: selectedIds,
+          characterEdits,
+          expectedUpdatedAt,
+        });
 
-      if (!result.ok) {
-        setFeedback({ kind: "error", message: result.error, problems: result.problems });
-        return;
-      }
+        if (!result.ok) {
+          setFeedback({ kind: "error", message: result.error, problems: result.problems });
+          return;
+        }
 
-      const normTitle = normalizeLessonTitle(title);
-      if (normTitle.ok) setTitle(normTitle.value);
-      const normVideo = normalizeIntroVideo(introVideoUrl);
-      if (normVideo.ok) setIntroVideoUrl(normVideo.value.introVideoUrl ?? "");
-      const normTranscript = normalizeIntroTranscript(introTranscript);
-      if (normTranscript.ok) setIntroTranscript(normTranscript.value ?? "");
-      if (characterEdits.length > 0) {
-        setCharDrafts((prev) => {
-          const next = { ...prev };
+        setExpectedUpdatedAt(result.data.updatedAt);
+
+        const normTitle = normalizeLessonTitle(title);
+        if (normTitle.ok) setTitle(normTitle.value);
+        const normVideo = normalizeIntroVideo(introVideoUrl);
+        if (normVideo.ok) setIntroVideoUrl(normVideo.value.introVideoUrl ?? "");
+        const normTranscript = normalizeIntroTranscript(introTranscript);
+        if (normTranscript.ok) setIntroTranscript(normTranscript.value ?? "");
+
+        if (characterEdits.length > 0) {
+          const savedOptimistic: Record<string, CharDraft> = {};
+          const savedIds = new Set<string>();
           for (const edit of characterEdits) {
+            savedIds.add(edit.id);
             const normRom = normalizeRomanization(edit.romanization);
             const normAudio = normalizeAudioUrl(edit.audioUrl);
             if (normRom.ok && normAudio.ok) {
-              next[edit.id] = { romanization: normRom.value, audioUrl: normAudio.value ?? "" };
+              savedOptimistic[edit.id] = {
+                romanization: normRom.value,
+                audioUrl: normAudio.value ?? "",
+              };
             }
           }
-          return next;
+          setOptimisticChars((prev) => ({ ...prev, ...savedOptimistic }));
+          setCharEditsById((prev) => {
+            const next = { ...prev };
+            for (const cid of savedIds) delete next[cid];
+            return next;
+          });
+        }
+
+        setFeedback({
+          kind: "success",
+          message: "Saved lesson. Live lesson pages now reflect these changes.",
+        });
+        router.refresh();
+      } catch {
+        setFeedback({
+          kind: "error",
+          message: "Could not save lesson right now. Check your connection and try again.",
         });
       }
-
-      setFeedback({
-        kind: "success",
-        message: "Saved lesson. Live lesson pages now reflect these changes.",
-      });
-      router.refresh();
     });
   };
 
@@ -443,7 +488,7 @@ export function LessonEditor({
                         const owner = ownerByChar[cid];
                         const ownedByOther = Boolean(owner && owner.lessonId !== lesson.id);
                         const isSelected = selectedSet.has(cid);
-                        const rom = charDrafts[cid]?.romanization ?? ch.romanization;
+                        const rom = getDisplayDraft(cid).romanization;
 
                         return (
                           <td key={cid} className="p-1">
@@ -505,7 +550,7 @@ export function LessonEditor({
           ) : (
             <div className="flex flex-col gap-2">
               {selectedIds.map((cid, index) => {
-                const draft = charDrafts[cid] ?? { romanization: "", audioUrl: "" };
+                const draft = getDisplayDraft(cid);
                 const audioCheck = normalizeAudioUrl(draft.audioUrl);
                 const canPlay = audioCheck.ok && Boolean(audioCheck.value);
 

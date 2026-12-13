@@ -10,7 +10,7 @@ export default async function AdminLessonEditPage({ params }: PageProps<"/admin/
   await requireAdmin();
   const { id } = await params;
 
-  const { families, content } = await loadAdminOverview();
+  const { families, content, lessonMeta } = await loadAdminOverview();
   const lesson = content.lessons.find((item) => item.id === id);
   if (!lesson) {
     notFound();
@@ -27,6 +27,7 @@ export default async function AdminLessonEditPage({ params }: PageProps<"/admin/
     <LessonEditor
       key={lesson.id}
       lesson={lesson}
+      initialUpdatedAt={lessonMeta[lesson.id]?.updatedAt}
       families={families}
       characters={content.characters}
       ownerByChar={ownerByChar}

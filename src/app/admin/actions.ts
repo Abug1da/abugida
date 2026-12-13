@@ -73,7 +73,7 @@ export async function moveLessonAction(input: {
 
 export async function saveLessonAction(
   input: SaveLessonInput,
-): Promise<AdminMutationResult<{ id: string }>> {
+): Promise<AdminMutationResult<{ id: string; updatedAt: string }>> {
   const viewer = await getViewer();
   if (!viewer?.isAdmin) return ADMIN_ACCESS_DENIED;
 

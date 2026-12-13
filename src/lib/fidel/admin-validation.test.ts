@@ -24,18 +24,27 @@ test("normalizeLessonSlug: accepts lowercase hyphenated slugs and rejects invali
   }
 });
 
-test("slugifyTitle: converts lesson titles into URL-safe slugs", () => {
+test("slugifyTitle: converts lesson titles into URL-safe slugs and trims trailing hyphens after truncation", () => {
   assert.equal(slugifyTitle("Ejectives I"), "ejectives-i");
   assert.equal(slugifyTitle("Glottal (ጉሮሮ)"), "glottal");
   assert.equal(slugifyTitle("  The 6th Order!  "), "the-6th-order");
+
+  const truncatedWithBoundary = slugifyTitle(`${"a".repeat(63)} b`);
+  assert.equal(truncatedWithBoundary, "a".repeat(63));
+  assert.equal(normalizeLessonSlug(truncatedWithBoundary).ok, true);
+
+  const exact64 = slugifyTitle("a".repeat(64));
+  assert.equal(exact64, "a".repeat(64));
+  assert.equal(normalizeLessonSlug(exact64).ok, true);
 });
 
-test("normalizeLessonTitle & normalizeRomanization: trim and enforce bounds", () => {
+test("normalizeLessonTitle & normalizeRomanization: trim, NFC-normalize, and enforce bounds", () => {
   assert.deepEqual(normalizeLessonTitle("  Ejectives I  "), { ok: true, value: "Ejectives I" });
   assert.equal(normalizeLessonTitle("   ").ok, false);
   assert.equal(normalizeLessonTitle("x".repeat(121)).ok, false);
 
   assert.deepEqual(normalizeRomanization("  t’e  "), { ok: true, value: "t’e" });
+  assert.deepEqual(normalizeRomanization("a\u0304"), { ok: true, value: "\u0101" });
   assert.equal(normalizeRomanization("  ").ok, false);
   assert.equal(normalizeRomanization("x".repeat(33)).ok, false);
 });

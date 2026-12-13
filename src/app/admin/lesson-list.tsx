@@ -52,27 +52,41 @@ export function LessonList({
     event.preventDefault();
     setFeedback(null);
     startTransition(async () => {
-      const result = await createLessonAction({ id: slug, title });
-      if (!result.ok) {
-        setFeedback({ kind: "error", message: result.error, problems: result.problems });
-        return;
+      try {
+        const result = await createLessonAction({ id: slug, title });
+        if (!result.ok) {
+          setFeedback({ kind: "error", message: result.error, problems: result.problems });
+          return;
+        }
+        setTitle("");
+        setSlug("");
+        setSlugTouched(false);
+        router.push(`/admin/lessons/${result.data.id}`);
+      } catch {
+        setFeedback({
+          kind: "error",
+          message: "Could not create lesson right now. Check your connection and try again.",
+        });
       }
-      setTitle("");
-      setSlug("");
-      setSlugTouched(false);
-      router.push(`/admin/lessons/${result.data.id}`);
     });
   };
 
   const handleMove = (id: string, direction: "up" | "down") => {
     setFeedback(null);
     startTransition(async () => {
-      const result = await moveLessonAction({ id, direction });
-      if (!result.ok) {
-        setFeedback({ kind: "error", message: result.error, problems: result.problems });
-        return;
+      try {
+        const result = await moveLessonAction({ id, direction });
+        if (!result.ok) {
+          setFeedback({ kind: "error", message: result.error, problems: result.problems });
+          return;
+        }
+        router.refresh();
+      } catch {
+        setFeedback({
+          kind: "error",
+          message: "Could not reorder lessons right now. Check your connection and try again.",
+        });
       }
-      router.refresh();
     });
   };
 
@@ -80,19 +94,26 @@ export function LessonList({
     const nextStatus = lesson.status === "published" ? "draft" : "published";
     setFeedback(null);
     startTransition(async () => {
-      const result = await toggleLessonStatusAction({ id: lesson.id, status: nextStatus });
-      if (!result.ok) {
-        setFeedback({ kind: "error", message: result.error, problems: result.problems });
-        return;
+      try {
+        const result = await toggleLessonStatusAction({ id: lesson.id, status: nextStatus });
+        if (!result.ok) {
+          setFeedback({ kind: "error", message: result.error, problems: result.problems });
+          return;
+        }
+        setFeedback({
+          kind: "success",
+          message:
+            nextStatus === "published"
+              ? `Published “${lesson.title}”.`
+              : `Moved “${lesson.title}” to draft.`,
+        });
+        router.refresh();
+      } catch {
+        setFeedback({
+          kind: "error",
+          message: "Could not update lesson status right now. Check your connection and try again.",
+        });
       }
-      setFeedback({
-        kind: "success",
-        message:
-          nextStatus === "published"
-            ? `Published “${lesson.title}”.`
-            : `Moved “${lesson.title}” to draft.`,
-      });
-      router.refresh();
     });
   };
 

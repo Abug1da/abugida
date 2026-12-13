@@ -25,12 +25,9 @@ interface FeedbackState {
   problems?: string[];
 }
 
-function buildInitialDrafts(characters: Record<string, Character>): Record<string, CharDraft> {
-  const out: Record<string, CharDraft> = {};
-  for (const ch of Object.values(characters)) {
-    out[ch.id] = { romanization: ch.romanization, audioUrl: ch.audioUrl ?? "" };
-  }
-  return out;
+function serverDraftFor(characters: Record<string, Character>, cid: string): CharDraft {
+  const ch = characters[cid];
+  return { romanization: ch?.romanization ?? "", audioUrl: ch?.audioUrl ?? "" };
 }
 
 export function CharactersEditor({
@@ -50,35 +47,55 @@ export function CharactersEditor({
   const [selectedCharId, setSelectedCharId] = useState<string | null>(
     families[0]?.id ?? null,
   );
-  const [drafts, setDrafts] = useState<Record<string, CharDraft>>(() =>
-    buildInitialDrafts(characters),
-  );
+  // Store ONLY characters explicitly edited in this tab, plus short-lived optimistic values
+  // cleared as soon as refreshed server props arrive, so untouched characters always reflect
+  // the latest server values and never overwrite another admin's concurrent edits.
+  const [editsById, setEditsById] = useState<Record<string, CharDraft>>({});
+  const [optimisticChars, setOptimisticChars] = useState<Record<string, CharDraft>>({});
+  const [prevCharacters, setPrevCharacters] = useState(characters);
+  if (characters !== prevCharacters) {
+    setPrevCharacters(characters);
+    if (Object.keys(optimisticChars).length > 0) {
+      setOptimisticChars({});
+    }
+  }
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
+
+  const getBaselineDraft = (cid: string): CharDraft =>
+    optimisticChars[cid] ?? serverDraftFor(characters, cid);
+
+  const getDisplayDraft = (cid: string): CharDraft =>
+    editsById[cid] ?? getBaselineDraft(cid);
 
   const dirtyEdits = useMemo<CharacterEditInput[]>(() => {
     const edits: CharacterEditInput[] = [];
-    for (const ch of Object.values(characters)) {
-      const draft = drafts[ch.id];
-      if (!draft) continue;
-      if (draft.romanization !== ch.romanization || draft.audioUrl !== (ch.audioUrl ?? "")) {
-        edits.push({ id: ch.id, romanization: draft.romanization, audioUrl: draft.audioUrl });
-      }
+    for (const [cid, draft] of Object.entries(editsById)) {
+      if (!characters[cid]) continue;
+      edits.push({ id: cid, romanization: draft.romanization, audioUrl: draft.audioUrl });
     }
     return edits;
-  }, [characters, drafts]);
+  }, [characters, editsById]);
 
   const dirtySet = useMemo(() => new Set(dirtyEdits.map((e) => e.id)), [dirtyEdits]);
 
   const updateField = (cid: string, field: keyof CharDraft, value: string) => {
     setFeedback(null);
-    setDrafts((prev) => ({
-      ...prev,
-      [cid]: { ...(prev[cid] ?? { romanization: "", audioUrl: "" }), [field]: value },
-    }));
+    const baseline = getBaselineDraft(cid);
+    setEditsById((prev) => {
+      const current = prev[cid] ?? baseline;
+      const updated: CharDraft = { ...current, [field]: value };
+      if (updated.romanization === baseline.romanization && updated.audioUrl === baseline.audioUrl) {
+        if (!(cid in prev)) return prev;
+        const next = { ...prev };
+        delete next[cid];
+        return next;
+      }
+      return { ...prev, [cid]: updated };
+    });
   };
 
   const resetAll = () => {
-    setDrafts(buildInitialDrafts(characters));
+    setEditsById({});
     setFeedback(null);
   };
 
@@ -90,29 +107,45 @@ export function CharactersEditor({
 
   const handleSave = () => {
     if (dirtyEdits.length === 0) return;
+    const submittedEdits = [...dirtyEdits];
     setFeedback(null);
     startTransition(async () => {
-      const result = await updateCharactersAction({ edits: dirtyEdits });
-      if (!result.ok) {
-        setFeedback({ kind: "error", message: result.error, problems: result.problems });
-        return;
-      }
-      setDrafts((prev) => {
-        const next = { ...prev };
-        for (const edit of dirtyEdits) {
+      try {
+        const result = await updateCharactersAction({ edits: submittedEdits });
+        if (!result.ok) {
+          setFeedback({ kind: "error", message: result.error, problems: result.problems });
+          return;
+        }
+        const savedOptimistic: Record<string, CharDraft> = {};
+        const savedIds = new Set<string>();
+        for (const edit of submittedEdits) {
+          savedIds.add(edit.id);
           const normRom = normalizeRomanization(edit.romanization);
           const normAudio = normalizeAudioUrl(edit.audioUrl);
           if (normRom.ok && normAudio.ok) {
-            next[edit.id] = { romanization: normRom.value, audioUrl: normAudio.value ?? "" };
+            savedOptimistic[edit.id] = {
+              romanization: normRom.value,
+              audioUrl: normAudio.value ?? "",
+            };
           }
         }
-        return next;
-      });
-      setFeedback({
-        kind: "success",
-        message: `Saved ${result.data.updated} ${result.data.updated === 1 ? "character" : "characters"}.`,
-      });
-      router.refresh();
+        setOptimisticChars((prev) => ({ ...prev, ...savedOptimistic }));
+        setEditsById((prev) => {
+          const next = { ...prev };
+          for (const cid of savedIds) delete next[cid];
+          return next;
+        });
+        setFeedback({
+          kind: "success",
+          message: `Saved ${result.data.updated} ${result.data.updated === 1 ? "character" : "characters"}.`,
+        });
+        router.refresh();
+      } catch {
+        setFeedback({
+          kind: "error",
+          message: "Could not save character changes right now. Check your connection and try again.",
+        });
+      }
     });
   };
 
@@ -121,7 +154,7 @@ export function CharactersEditor({
   const matchesFilter = (cid: string): boolean => {
     const ch = characters[cid];
     if (!ch) return false;
-    const draft = drafts[cid] ?? { romanization: ch.romanization, audioUrl: ch.audioUrl ?? "" };
+    const draft = getDisplayDraft(cid);
     if (missingAudioOnly && draft.audioUrl.trim().length > 0) return false;
     if (!normalizedQuery) return true;
     const owner = ownerByChar[cid]?.title.toLowerCase() ?? "";
@@ -137,8 +170,9 @@ export function CharactersEditor({
     FIDEL_ORDERS.some((order) => matchesFilter(characterAt(family.id, order))),
   );
 
-  const selectedChar = selectedCharId ? characters[selectedCharId] : null;
-  const selectedDraft = selectedCharId ? drafts[selectedCharId] : null;
+  const selectedChar = selectedCharId ? (characters[selectedCharId] ?? null) : null;
+  const selectedOwner = selectedChar ? ownerByChar[selectedChar.id] : undefined;
+  const selectedDraft = selectedChar ? getDisplayDraft(selectedChar.id) : null;
   const selectedAudioCheck = selectedDraft ? normalizeAudioUrl(selectedDraft.audioUrl) : null;
 
   return (
@@ -244,12 +278,12 @@ export function CharactersEditor({
                   {selectedChar.family}
                 </span>
               </span>
-              {ownerByChar[selectedChar.id] ? (
+              {selectedOwner ? (
                 <Link
-                  href={`/admin/lessons/${ownerByChar[selectedChar.id].lessonId}`}
+                  href={`/admin/lessons/${selectedOwner.lessonId}`}
                   className="text-xs font-normal text-primary hover:underline"
                 >
-                  Lesson: {ownerByChar[selectedChar.id].title}
+                  Lesson: {selectedOwner.title}
                 </Link>
               ) : (
                 <span className="text-xs font-normal text-muted-foreground">Unassigned</span>
@@ -316,9 +350,9 @@ export function CharactersEditor({
                   {FIDEL_ORDERS.map((order) => {
                     const cid = characterAt(family.id, order);
                     const ch = characters[cid];
-                    const draft = drafts[cid];
-                    if (!ch || !draft) return <td key={cid} className="p-1" />;
+                    if (!ch) return <td key={cid} className="p-1" />;
 
+                    const draft = getDisplayDraft(cid);
                     const visible = matchesFilter(cid);
                     const isSelected = selectedCharId === cid;
                     const isDirty = dirtySet.has(cid);
@@ -382,7 +416,7 @@ export function CharactersEditor({
             FIDEL_ORDERS.map((order) => characterAt(family.id, order))
               .filter(matchesFilter)
               .map((cid) => {
-                const draft = drafts[cid] ?? { romanization: "", audioUrl: "" };
+                const draft = getDisplayDraft(cid);
                 const owner = ownerByChar[cid];
                 const audioCheck = normalizeAudioUrl(draft.audioUrl);
                 const canPlay = audioCheck.ok && Boolean(audioCheck.value);

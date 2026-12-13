@@ -3,7 +3,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { character, lesson, lessonCharacter } from "@/db/schema";
 import type { FidelAdminStore, FidelAdminTx } from "./admin-mutations";
-import { loadContent } from "./data";
+import { loadContentFrom } from "./data";
 
 export function createFidelAdminStore(db: Db = getDb()): FidelAdminStore {
   return {
@@ -13,10 +13,10 @@ export function createFidelAdminStore(db: Db = getDb()): FidelAdminStore {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('fidel-course-admin', 0))`);
 
         const adminTx: FidelAdminTx = {
-          loadContent: () => loadContent(tx),
+          loadContent: () => loadContentFrom(tx),
           async findLesson(lessonId) {
             const [row] = await tx
-              .select({ id: lesson.id, module: lesson.module, status: lesson.status })
+              .select({ id: lesson.id, module: lesson.module, status: lesson.status, updatedAt: lesson.updatedAt })
               .from(lesson)
               .where(eq(lesson.id, lessonId))
               .limit(1);

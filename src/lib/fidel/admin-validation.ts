@@ -38,7 +38,8 @@ export function slugifyTitle(title: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 64);
+    .slice(0, 64)
+    .replace(/-+$/, "");
 }
 
 export function normalizeLessonTitle(raw: string): ValidationResult<string> {
@@ -53,7 +54,7 @@ export function normalizeLessonTitle(raw: string): ValidationResult<string> {
 }
 
 export function normalizeRomanization(raw: string): ValidationResult<string> {
-  const value = raw.trim();
+  const value = raw.trim().normalize("NFC");
   if (!value) {
     return { ok: false, error: "Romanization cannot be empty." };
   }

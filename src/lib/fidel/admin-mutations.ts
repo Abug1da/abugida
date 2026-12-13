@@ -24,6 +24,7 @@ export interface SaveLessonInput {
   introTranscript: string;
   characterIds: string[];
   characterEdits?: CharacterEditInput[];
+  expectedUpdatedAt?: string;
 }
 
 export type AdminMutationResult<T = undefined> =
@@ -32,7 +33,9 @@ export type AdminMutationResult<T = undefined> =
 
 export interface FidelAdminTx {
   loadContent(): Promise<Content>;
-  findLesson(lessonId: string): Promise<{ id: string; module: string; status: LessonStatusValue } | null>;
+  findLesson(
+    lessonId: string,
+  ): Promise<{ id: string; module: string; status: LessonStatusValue; updatedAt: Date } | null>;
   listLessonPositions(): Promise<Array<{ id: string; position: number }>>;
   insertLesson(input: {
     id: string;
@@ -185,14 +188,15 @@ export async function saveLessonOp(
   adminId: string,
   input: SaveLessonInput,
   now: Date = new Date(),
-): Promise<AdminMutationResult<{ id: string }>> {
+): Promise<AdminMutationResult<{ id: string; updatedAt: string }>> {
   if (
     !isPlainRecord(input) ||
     typeof input.id !== "string" ||
     typeof input.title !== "string" ||
     typeof input.introVideoUrl !== "string" ||
     typeof input.introTranscript !== "string" ||
-    !Array.isArray(input.characterIds)
+    !Array.isArray(input.characterIds) ||
+    (input.expectedUpdatedAt !== undefined && typeof input.expectedUpdatedAt !== "string")
   ) {
     return { ok: false, error: "Invalid lesson payload." };
   }
@@ -224,10 +228,19 @@ export async function saveLessonOp(
   if (!normalizedEdits.ok) return { ok: false, error: normalizedEdits.error };
 
   return runMutation(store, async (tx) => {
-    const current = await tx.loadContent();
+    const [existing, current] = await Promise.all([tx.findLesson(lessonId), tx.loadContent()]);
     const targetLesson = current.lessons.find((l) => l.id === lessonId);
-    if (!targetLesson) {
+    if (!existing || existing.module !== "fidel" || !targetLesson) {
       throw new RollbackError("Lesson not found.");
+    }
+
+    if (
+      input.expectedUpdatedAt !== undefined &&
+      existing.updatedAt.toISOString() !== input.expectedUpdatedAt
+    ) {
+      throw new RollbackError(
+        "This lesson was modified by another admin since you opened it. Reload the page before saving.",
+      );
     }
 
     const ownerByChar = new Map<string, { id: string; title: string }>();
@@ -280,7 +293,7 @@ export async function saveLessonOp(
       "Changes were not saved because the published course would become invalid.",
     );
 
-    return { id: lessonId };
+    return { id: lessonId, updatedAt: now.toISOString() };
   });
 }
 
@@ -351,6 +364,9 @@ export async function moveLessonOp(
 
     const nextOrder = [...ordered];
     const [moved] = nextOrder.splice(index, 1);
+    if (!moved) {
+      return { moved: false };
+    }
     nextOrder.splice(targetIndex, 0, moved);
 
     const updates = nextOrder

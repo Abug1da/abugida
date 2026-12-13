@@ -12,7 +12,7 @@ import { lessonStatuses, resumeTarget, type LessonStatus, type Progress, type Re
 /* Server-side reads for the Fidel course. Content is small (231 characters, a few lessons), so it
    is loaded whole per request and handed to the pure engine. */
 
-export async function loadContent(db: Db | Tx = getDb()): Promise<Content> {
+export async function loadContentFrom(db: Db | Tx): Promise<Content> {
   const [families, chars, groups, lessons, links] = await Promise.all([
     db.select().from(fidelFamily),
     db.select().from(character),
@@ -47,6 +47,15 @@ export async function loadContent(db: Db | Tx = getDb()): Promise<Content> {
   return { characters, lessons: out };
 }
 
+export async function loadContent(db: Db = getDb()): Promise<Content> {
+  // Read all course tables from one repeatable-read snapshot so concurrent admin edits cannot mix
+  // lesson status with character membership or romanizations from a different commit.
+  return db.transaction((tx) => loadContentFrom(tx), {
+    isolationLevel: "repeatable read",
+    accessMode: "read only",
+  });
+}
+
 export interface AdminLessonMeta {
   updatedAt: string;
   updatedByEmail: string | null;
@@ -59,29 +68,34 @@ interface AdminOverview {
 }
 
 export async function loadAdminOverview(db: Db = getDb()): Promise<AdminOverview> {
-  const [content, families, lessonRows] = await Promise.all([
-    loadContent(db),
-    db.select({ id: fidelFamily.id, position: fidelFamily.position }).from(fidelFamily).orderBy(asc(fidelFamily.position)),
-    db
-      .select({
-        id: lesson.id,
-        updatedAt: lesson.updatedAt,
-        updatedByEmail: user.email,
-      })
-      .from(lesson)
-      .leftJoin(user, eq(lesson.updatedBy, user.id))
-      .where(eq(lesson.module, "fidel")),
-  ]);
+  return db.transaction(
+    async (tx) => {
+      const [content, families, lessonRows] = await Promise.all([
+        loadContentFrom(tx),
+        tx.select({ id: fidelFamily.id, position: fidelFamily.position }).from(fidelFamily).orderBy(asc(fidelFamily.position)),
+        tx
+          .select({
+            id: lesson.id,
+            updatedAt: lesson.updatedAt,
+            updatedByEmail: user.email,
+          })
+          .from(lesson)
+          .leftJoin(user, eq(lesson.updatedBy, user.id))
+          .where(eq(lesson.module, "fidel")),
+      ]);
 
-  const lessonMeta: Record<string, AdminLessonMeta> = {};
-  for (const row of lessonRows) {
-    lessonMeta[row.id] = {
-      updatedAt: row.updatedAt.toISOString(),
-      updatedByEmail: row.updatedByEmail ?? null,
-    };
-  }
+      const lessonMeta: Record<string, AdminLessonMeta> = {};
+      for (const row of lessonRows) {
+        lessonMeta[row.id] = {
+          updatedAt: row.updatedAt.toISOString(),
+          updatedByEmail: row.updatedByEmail ?? null,
+        };
+      }
 
-  return { families, content, lessonMeta };
+      return { families, content, lessonMeta };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 }
 
 export async function loadProgress(userId: string, db: Db | Tx = getDb()): Promise<Progress> {

@@ -71,7 +71,7 @@ function pickCorrectOptionIndex(
 
 test.afterAll(() => {
   const file = process.env.EMAIL_CAPTURE_FILE?.trim();
-  if (file) {
+  if (file && process.env.SMOKE_OWNED_CAPTURE_FILE === "1") {
     rmSync(file, { force: true });
   }
 });

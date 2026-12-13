@@ -138,11 +138,10 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      # Dummy, non-secret values only. Account emails are captured to a local file instead of sent.
+      # Dummy, non-secret values only. playwright.config.ts creates a per-run EMAIL_CAPTURE_FILE instead of sending email.
       DATABASE_URL: postgres://abugida:abugida@127.0.0.1:5432/abugida
       BETTER_AUTH_SECRET: ci-placeholder-better-auth-secret-not-for-prod
       BETTER_AUTH_URL: http://127.0.0.1:3000
-      EMAIL_CAPTURE_FILE: /tmp/abugida-smoke-emails.ndjson
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

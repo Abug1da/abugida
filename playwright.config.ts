@@ -7,12 +7,15 @@ const baseURL = parsedUrl.origin;
 const host = parsedUrl.hostname;
 const port = parsedUrl.port || (parsedUrl.protocol === "https:" ? "443" : "80");
 
+const explicitCaptureFile = process.env.EMAIL_CAPTURE_FILE?.trim();
 const emailCaptureFile =
-  process.env.EMAIL_CAPTURE_FILE?.trim() ||
-  path.join(process.cwd(), "test-results", `smoke-emails-${crypto.randomUUID()}.ndjson`);
+  explicitCaptureFile || path.join(process.cwd(), "test-results", `smoke-emails-${crypto.randomUUID()}.ndjson`);
 
 // Ensure test workers read the exact same email capture file the app server writes to.
 process.env.EMAIL_CAPTURE_FILE = emailCaptureFile;
+if (!explicitCaptureFile) {
+  process.env.SMOKE_OWNED_CAPTURE_FILE = "1";
+}
 
 const serverEnv: Record<string, string> = {};
 for (const [key, value] of Object.entries(process.env)) {

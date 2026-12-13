@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
@@ -11,12 +12,20 @@ import { romanizationsFor, toView, type AnswerResult, type QuestionView } from "
 
 type Start =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number; resumed: boolean }
+  | { ok: false; reason: "other-lesson"; replaceToken: string }
   | { ok: false; reason: "error" | "conflict"; error: string };
 
 type Resume =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number }
-  | { ok: false; reason: "none" | "other-lesson" }
+  | { ok: false; reason: "none" }
+  | { ok: false; reason: "other-lesson"; replaceToken: string }
   | { ok: false; reason: "error"; error: string };
+
+/** Opaque, one-way confirmation token for replacing another lesson's open session so
+    replacement confirmation stays separate from the session ID accepted by `answerTest`. */
+function replacementToken(userId: string, sessionId: string): string {
+  return createHash("sha256").update(`replace-test-session:${userId}:${sessionId}`).digest("hex");
+}
 
 /** Read-only resume for automatic mount/restore paths: returns the open Test only when it
     belongs to `lessonId`, and never creates or deletes any session. */
@@ -37,11 +46,21 @@ export async function resumeTest(lessonId: string): Promise<Resume> {
     const head = existing?.state.session.queue[0];
 
     const plan = planTestResume(
-      existing ? { id: existing.id, lessonId: existing.lessonId, hasQuestion: !!head } : null,
+      existing
+        ? {
+            id: existing.id,
+            lessonId: existing.lessonId,
+            hasQuestion: !!head,
+            replaceToken: replacementToken(viewer.id, existing.id),
+          }
+        : null,
       lessonId,
     );
     if (plan.action === "miss") {
-      return { ok: false as const, reason: plan.reason };
+      if (plan.reason === "other-lesson") {
+        return { ok: false as const, reason: "other-lesson" as const, replaceToken: plan.replaceToken };
+      }
+      return { ok: false as const, reason: "none" as const };
     }
     if (!existing || !head) {
       return { ok: false as const, reason: "none" as const };
@@ -58,7 +77,7 @@ export async function resumeTest(lessonId: string): Promise<Resume> {
 
 export async function startTest(
   lessonId: string,
-  options?: { restart?: boolean; expectedSessionId?: string },
+  options?: { restart?: boolean; expectedSessionId?: string; replaceToken?: string },
 ): Promise<Start> {
   const viewer = await getViewer();
   if (!viewer) return { ok: false, reason: "error", error: "Log in to take the test." };
@@ -78,16 +97,28 @@ export async function startTest(
     const head = existing?.state.session.queue[0];
 
     const plan = planTestStart(
-      existing ? { id: existing.id, lessonId: existing.lessonId, hasQuestion: !!head } : null,
+      existing
+        ? {
+            id: existing.id,
+            lessonId: existing.lessonId,
+            hasQuestion: !!head,
+            replaceToken: replacementToken(viewer.id, existing.id),
+          }
+        : null,
       {
         lessonId,
         restart: options?.restart === true,
         expectedSessionId: typeof options?.expectedSessionId === "string" ? options.expectedSessionId : undefined,
+        replaceToken: typeof options?.replaceToken === "string" ? options.replaceToken : undefined,
       },
     );
 
     if (plan.action === "conflict") {
       return { ok: false as const, reason: "conflict" as const, error: plan.error };
+    }
+
+    if (plan.action === "other-lesson") {
+      return { ok: false as const, reason: "other-lesson" as const, replaceToken: plan.replaceToken };
     }
 
     if (plan.action === "resume" && existing && head) {

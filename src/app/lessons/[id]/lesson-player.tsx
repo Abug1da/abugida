@@ -20,7 +20,7 @@ type Step = "learn" | "practice" | "test";
 type TestMode =
   | { kind: "ready"; notice?: "other-lesson" }
   | { kind: "resume" }
-  | { kind: "start" };
+  | { kind: "start"; replaceOtherLesson?: boolean };
 const STEPS: { id: Step; label: string }[] = [
   { id: "learn", label: "Learn" },
   { id: "practice", label: "Practice" },
@@ -51,6 +51,7 @@ export function LessonPlayer(props: {
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted && step === "test" && activeSessionId.current) {
         activeRun.current++;
+        activeSessionId.current = null;
         pendingRestartSessionId.current = null;
         setResumedMidTest(false);
         setTestMode({ kind: "resume" });
@@ -77,23 +78,26 @@ export function LessonPlayer(props: {
     setStep(next);
   };
 
-  const beginTest = () => {
+  const beginTest = (replaceOtherLesson = false) => {
     activeRun.current++;
+    activeSessionId.current = null;
+    pendingRestartSessionId.current = null;
     setResumedMidTest(false);
     setStep("test");
-    setTestMode({ kind: "start" });
+    setTestMode({ kind: "start", replaceOtherLesson });
     setRun((r) => r + 1);
   };
 
   const retryTest = () => {
-    // Retry an explicit Start over with the original session guard.
-    if (pendingRestartSessionId.current) {
-      beginTest();
-      return;
-    }
     activeRun.current++;
+    activeSessionId.current = null;
     setResumedMidTest(false);
-    setTestMode({ kind: "resume" });
+    // Retry an explicit Start over with the original session guard; other retries check read-only first.
+    if (pendingRestartSessionId.current) {
+      setTestMode({ kind: "start" });
+    } else {
+      setTestMode({ kind: "resume" });
+    }
     setRun((r) => r + 1);
   };
 
@@ -101,14 +105,17 @@ export function LessonPlayer(props: {
     const expectedSessionId = activeSessionId.current;
     if (!expectedSessionId) return;
     activeRun.current++;
+    activeSessionId.current = null;
     pendingRestartSessionId.current = expectedSessionId;
     setResumedMidTest(false);
     setTestMode({ kind: "start" });
     setRun((r) => r + 1);
   };
 
-  // Automatic mount/restore, tab switches, Practice handoff, and ordinary retries use read-only
-  // `resumeTest`. Only an explicit start or a pending Start over request calls `startTest`.
+  // Automatic mount/restore, Test tab switches, and ordinary error retries use read-only
+  // `resumeTest`. Explicit starts ("Take the test" / "Take the test again") and guarded
+  // "Start over" requests call `startTest`, which refuses to replace another lesson's open
+  // test unless explicitly confirmed.
   const runTest = async (): Promise<QuizStart> => {
     const token = ++activeRun.current;
     if (testMode.kind === "resume") {
@@ -140,8 +147,20 @@ export function LessonPlayer(props: {
     const expectedSessionId = pendingRestartSessionId.current;
     const started = expectedSessionId
       ? await startTest(props.lessonId, { restart: true, expectedSessionId })
-      : await startTest(props.lessonId);
+      : await startTest(props.lessonId, {
+          replaceOtherLesson: testMode.kind === "start" && testMode.replaceOtherLesson === true,
+        });
     if (!started.ok) {
+      if (started.reason === "other-lesson") {
+        if (activeRun.current === token) {
+          activeSessionId.current = null;
+          pendingRestartSessionId.current = null;
+          setResumedMidTest(false);
+          setTestMode({ kind: "ready", notice: "other-lesson" });
+        }
+        // Quiz unmounts on the next render when testMode switches to "ready".
+        return new Promise<QuizStart>(() => {});
+      }
       if (activeRun.current === token) {
         activeSessionId.current = null;
         if (started.reason === "conflict") pendingRestartSessionId.current = null;
@@ -190,7 +209,7 @@ export function LessonPlayer(props: {
           finishedLabel="Practice again"
           onRestart={() => setRun((r) => r + 1)}
           extra={() => (
-            <Button variant="outline" onClick={() => selectStep("test")}>
+            <Button variant="outline" onClick={() => beginTest(false)}>
               Take the test
             </Button>
           )}
@@ -214,7 +233,7 @@ export function LessonPlayer(props: {
               </p>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button onClick={beginTest}>Take the test</Button>
+              <Button onClick={() => beginTest(testMode.notice === "other-lesson")}>Take the test</Button>
               {testMode.notice === "other-lesson" && (
                 <Link href="/lessons" className={buttonVariants({ variant: "outline" })}>
                   Back to lessons
@@ -245,7 +264,8 @@ export function LessonPlayer(props: {
               </div>
             }
             finishedLabel="Take the test again"
-            onRestart={retryTest}
+            onRestart={() => beginTest(false)}
+            onRetry={retryTest}
             extra={(done) =>
               // "Next lesson" only once it's actually unlocked; the server reports the current next lesson.
               (done.passed || props.alreadyComplete) && done.nextLessonId ? (

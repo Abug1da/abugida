@@ -208,9 +208,14 @@ interface StartTestRequest {
   lessonId: string
   restart?: boolean
   expectedSessionId?: string
+  replaceOtherLesson?: boolean
 }
 
-type TestStartPlan = { action: 'resume' } | { action: 'create' } | { action: 'conflict'; error: string }
+type TestStartPlan =
+  | { action: 'resume' }
+  | { action: 'create' }
+  | { action: 'other-lesson' }
+  | { action: 'conflict'; error: string }
 type TestResumePlan = { action: 'resume' } | { action: 'miss'; reason: 'none' | 'other-lesson' }
 
 /** Decide whether an automatic resume-only lookup should resume an open session without ever
@@ -221,11 +226,18 @@ export function planTestResume(existing: OpenSessionRef | null, lessonId: string
   return { action: 'resume' }
 }
 
-/** Decide whether starting a Test should resume the open session, create a fresh one, or reject
-    a stale restart request so an older tab can never discard a newer open session. */
+/** Decide whether starting a Test should resume the open session, create a fresh one, require
+    explicit confirmation before replacing another lesson's open session, or reject a stale
+    restart request so an older tab can never discard a newer open session or duplicate an
+    already-ended reset. */
 export function planTestStart(existing: OpenSessionRef | null, req: StartTestRequest): TestStartPlan {
   if (req.restart) {
-    if (!existing) return { action: 'create' }
+    if (!existing) {
+      return {
+        action: 'conflict',
+        error: 'This test has already ended. Select Try again to continue.',
+      }
+    }
     if (req.expectedSessionId && existing.id === req.expectedSessionId && existing.lessonId === req.lessonId) {
       return { action: 'create' }
     }
@@ -238,8 +250,13 @@ export function planTestStart(existing: OpenSessionRef | null, req: StartTestReq
     }
   }
 
-  if (existing && existing.lessonId === req.lessonId && existing.hasQuestion) {
-    return { action: 'resume' }
+  if (existing && existing.hasQuestion) {
+    if (existing.lessonId === req.lessonId) {
+      return { action: 'resume' }
+    }
+    if (!req.replaceOtherLesson) {
+      return { action: 'other-lesson' }
+    }
   }
   return { action: 'create' }
 }

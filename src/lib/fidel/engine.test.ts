@@ -229,7 +229,7 @@ test('planTestResume: only resumes matching open session and never replaces anot
   )
 })
 
-test('planTestStart: resumes matching open session and creates when none, different lesson, or empty', () => {
+test('planTestStart: resumes matching open session, guards another lesson unless confirmed, and creates when none or empty', () => {
   assert.deepEqual(planTestStart(null, { lessonId: 'fidel-01' }), { action: 'create' })
   assert.deepEqual(
     planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-01' }),
@@ -240,12 +240,25 @@ test('planTestStart: resumes matching open session and creates when none, differ
     { action: 'create' },
   )
   assert.deepEqual(
+    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: false }, { lessonId: 'fidel-02' }),
+    { action: 'create' },
+  )
+  // Another lesson's live open test must never be replaced without explicit confirmation.
+  assert.deepEqual(
     planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-02' }),
+    { action: 'other-lesson' },
+  )
+  assert.deepEqual(
+    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-02', replaceOtherLesson: false }),
+    { action: 'other-lesson' },
+  )
+  assert.deepEqual(
+    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-02', replaceOtherLesson: true }),
     { action: 'create' },
   )
 })
 
-test('planTestStart: restart only replaces matching session on same lesson (or when no open session exists)', () => {
+test('planTestStart: restart only replaces the exact matching open session and never duplicates an ended attempt', () => {
   // Matching session ID and lesson ID -> allowed to replace.
   assert.deepEqual(
     planTestStart(
@@ -255,11 +268,11 @@ test('planTestStart: restart only replaces matching session on same lesson (or w
     { action: 'create' },
   )
 
-  // No open session left (e.g. finished in another tab) -> safe to create fresh.
-  assert.deepEqual(
-    planTestStart(null, { lessonId: 'fidel-01', restart: true, expectedSessionId: 's1' }),
-    { action: 'create' },
-  )
+  // No open session left (e.g. first reset committed and replacement finished in another tab, or original ended)
+  // -> conflict without creating a duplicate attempt.
+  const endedConflict = planTestStart(null, { lessonId: 'fidel-01', restart: true, expectedSessionId: 's1' })
+  assert.equal(endedConflict.action, 'conflict')
+  assert.match(endedConflict.error, /ended/i)
 
   // Newer session on same lesson -> conflict without deleting.
   const sameLessonConflict = planTestStart(

@@ -28,6 +28,7 @@ export function Quiz(props: {
   extra?: (done: QuizDone) => ReactNode;
   finishedLabel: string;
   onRestart: () => void;
+  onRetry?: () => void;
 }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   // Set synchronously on the first click, before React re-renders, so a double click can't send
@@ -54,7 +55,7 @@ export function Quiz(props: {
         <p role="alert" className="text-destructive">
           {state.message}
         </p>
-        <Button variant="outline" onClick={props.onRestart}>
+        <Button variant="outline" onClick={props.onRetry ?? props.onRestart}>
           Try again
         </Button>
       </div>

@@ -11,6 +11,7 @@ import { romanizationsFor, toView, type AnswerResult, type QuestionView } from "
 
 type Start =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number; resumed: boolean }
+  | { ok: false; reason: "other-lesson" }
   | { ok: false; reason: "error" | "conflict"; error: string };
 
 type Resume =
@@ -58,7 +59,7 @@ export async function resumeTest(lessonId: string): Promise<Resume> {
 
 export async function startTest(
   lessonId: string,
-  options?: { restart?: boolean; expectedSessionId?: string },
+  options?: { restart?: boolean; expectedSessionId?: string; replaceOtherLesson?: boolean },
 ): Promise<Start> {
   const viewer = await getViewer();
   if (!viewer) return { ok: false, reason: "error", error: "Log in to take the test." };
@@ -83,11 +84,16 @@ export async function startTest(
         lessonId,
         restart: options?.restart === true,
         expectedSessionId: typeof options?.expectedSessionId === "string" ? options.expectedSessionId : undefined,
+        replaceOtherLesson: options?.replaceOtherLesson === true,
       },
     );
 
     if (plan.action === "conflict") {
       return { ok: false as const, reason: "conflict" as const, error: plan.error };
+    }
+
+    if (plan.action === "other-lesson") {
+      return { ok: false as const, reason: "other-lesson" as const };
     }
 
     if (plan.action === "resume" && existing && head) {

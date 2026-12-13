@@ -12,6 +12,7 @@ function seeded(seed: number) {
 test("toView: exposes only display fields (never answer or subjectId) and uses frozen romanizations", () => {
   const content = seedContent();
   const lesson = content.lessons[2];
+  assert.ok(lesson);
   const session = createSession(content, lesson, {}, seeded(7));
   const snapshot = romanizationsFor(session.queue, content);
 

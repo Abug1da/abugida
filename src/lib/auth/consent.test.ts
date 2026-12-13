@@ -119,8 +119,9 @@ test("sign-up with acceptTerms: true records server-clock termsAcceptedAt", asyn
 
   const users = getUsers();
   assert.equal(users.length, 1);
-  assert.ok(users[0].termsAcceptedAt instanceof Date);
-  assert.ok(users[0].termsAcceptedAt >= before && users[0].termsAcceptedAt <= after);
+  const [user] = users;
+  assert.ok(user?.termsAcceptedAt instanceof Date);
+  assert.ok(user.termsAcceptedAt >= before && user.termsAcceptedAt <= after);
 });
 
 test("sign-up checks consent before password policy, enforces weak passwords, and keeps duplicate responses uniform", async () => {
@@ -167,7 +168,8 @@ test("sign-up checks consent before password policy, enforces weak passwords, an
   assert.equal("termsAcceptedAt" in firstBody.user, false);
   assert.equal("termsAcceptedAt" in secondBody.user, false);
   assert.equal(getUsers().length, 1);
-  assert.ok(getUsers()[0].termsAcceptedAt instanceof Date);
+  const [created] = getUsers();
+  assert.ok(created?.termsAcceptedAt instanceof Date);
 });
 
 test("stampTermsAcceptedAt only stamps /sign-up/email", () => {

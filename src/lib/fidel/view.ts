@@ -12,24 +12,34 @@ export interface QuestionView {
 /** Romanizations for every character a session's questions mention, frozen at Test start. */
 export function romanizationsFor(questions: Question[], content: Content): Record<string, string> {
   const ids = new Set(questions.flatMap((q) => [q.subjectId, ...q.options]));
-  return Object.fromEntries([...ids].map((id) => [id, content.characters[id].romanization]));
+  return Object.fromEntries(
+    [...ids].map((id) => {
+      const ch = content.characters[id];
+      if (!ch) throw new Error(`Unknown character: ${id}`);
+      return [id, ch.romanization];
+    }),
+  );
 }
 
 export function toView(q: Question, romanizations: Record<string, string>): QuestionView {
-  const ch = (id: string) => ({ romanization: romanizations[id] });
+  const romanizationOf = (id: string) => {
+    const rom = romanizations[id];
+    if (rom === undefined) throw new Error(`Missing romanization for character: ${id}`);
+    return rom;
+  };
   switch (q.type) {
     case "recognize":
       return {
         instruction: "What sound does this make?",
         prompt: q.subjectId,
         promptIsFidel: true,
-        options: q.options.map((id) => ch(id).romanization),
+        options: q.options.map(romanizationOf),
         optionsAreFidel: false,
       };
     case "produce":
       return {
         instruction: "Which fidel makes this sound?",
-        prompt: ch(q.subjectId).romanization,
+        prompt: romanizationOf(q.subjectId),
         promptIsFidel: false,
         options: q.options,
         optionsAreFidel: true,

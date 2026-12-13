@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
@@ -11,12 +12,20 @@ import { romanizationsFor, toView, type AnswerResult, type QuestionView } from "
 
 type Start =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number; resumed: boolean }
+  | { ok: false; reason: "other-lesson"; replaceToken: string }
   | { ok: false; reason: "error" | "conflict"; error: string };
 
 type Resume =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number }
-  | { ok: false; reason: "none" | "other-lesson" }
+  | { ok: false; reason: "none" }
+  | { ok: false; reason: "other-lesson"; replaceToken: string }
   | { ok: false; reason: "error"; error: string };
+
+/** Opaque, one-way confirmation token for replacing another lesson's open session so
+    replacement confirmation stays separate from the session ID accepted by `answerTest`. */
+function replacementToken(userId: string, sessionId: string): string {
+  return createHash("sha256").update(`replace-test-session:${userId}:${sessionId}`).digest("hex");
+}
 
 /** Read-only resume for automatic mount/restore paths: returns the open Test only when it
     belongs to `lessonId`, and never creates or deletes any session. */
@@ -37,11 +46,21 @@ export async function resumeTest(lessonId: string): Promise<Resume> {
     const head = existing?.state.session.queue[0];
 
     const plan = planTestResume(
-      existing ? { id: existing.id, lessonId: existing.lessonId, hasQuestion: !!head } : null,
+      existing
+        ? {
+            id: existing.id,
+            lessonId: existing.lessonId,
+            hasQuestion: !!head,
+            replaceToken: replacementToken(viewer.id, existing.id),
+          }
+        : null,
       lessonId,
     );
     if (plan.action === "miss") {
-      return { ok: false as const, reason: plan.reason };
+      if (plan.reason === "other-lesson") {
+        return { ok: false as const, reason: "other-lesson" as const, replaceToken: plan.replaceToken };
+      }
+      return { ok: false as const, reason: "none" as const };
     }
     if (!existing || !head) {
       return { ok: false as const, reason: "none" as const };
@@ -58,7 +77,7 @@ export async function resumeTest(lessonId: string): Promise<Resume> {
 
 export async function startTest(
   lessonId: string,
-  options?: { restart?: boolean; expectedSessionId?: string },
+  options?: { restart?: boolean; expectedSessionId?: string; replaceToken?: string },
 ): Promise<Start> {
   const viewer = await getViewer();
   if (!viewer) return { ok: false, reason: "error", error: "Log in to take the test." };
@@ -78,16 +97,28 @@ export async function startTest(
     const head = existing?.state.session.queue[0];
 
     const plan = planTestStart(
-      existing ? { id: existing.id, lessonId: existing.lessonId, hasQuestion: !!head } : null,
+      existing
+        ? {
+            id: existing.id,
+            lessonId: existing.lessonId,
+            hasQuestion: !!head,
+            replaceToken: replacementToken(viewer.id, existing.id),
+          }
+        : null,
       {
         lessonId,
         restart: options?.restart === true,
         expectedSessionId: typeof options?.expectedSessionId === "string" ? options.expectedSessionId : undefined,
+        replaceToken: typeof options?.replaceToken === "string" ? options.replaceToken : undefined,
       },
     );
 
     if (plan.action === "conflict") {
       return { ok: false as const, reason: "conflict" as const, error: plan.error };
+    }
+
+    if (plan.action === "other-lesson") {
+      return { ok: false as const, reason: "other-lesson" as const, replaceToken: plan.replaceToken };
     }
 
     if (plan.action === "resume" && existing && head) {
@@ -102,6 +133,8 @@ export async function startTest(
     }
 
     const session = createSession(access.content, access.lesson, await loadProgress(viewer.id, tx));
+    const firstQuestion = session.queue[0];
+    if (!firstQuestion) return { ok: false as const, reason: "error" as const, error: "This lesson has no questions yet." };
     const id = crypto.randomUUID();
     const state: TestSessionState = { session, step: 0, romanizations: romanizationsFor(session.queue, access.content) };
     await tx.delete(testSession).where(and(eq(testSession.userId, viewer.id), isNull(testSession.finishedAt)));
@@ -110,7 +143,7 @@ export async function startTest(
       ok: true as const,
       sessionId: id,
       step: 0,
-      question: toView(session.queue[0], state.romanizations),
+      question: toView(firstQuestion, state.romanizations),
       remaining: session.queue.length,
       resumed: false,
     };
@@ -139,13 +172,14 @@ export async function answerTest(sessionId: string, step: number, optionIndex: n
     const state = row.state;
     const question = state.session.queue[0];
     if (step !== state.step || !question) return { error: "That answer was already recorded." };
-    if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= question.options.length)
-      return { error: "Pick one of the options." };
+    const choiceId = Number.isInteger(optionIndex) ? question.options[optionIndex] : undefined;
+    if (choiceId === undefined) return { error: "Pick one of the options." };
 
-    const { correct, session } = submit(state.session, question.options[optionIndex]);
+    const { correct, session } = submit(state.session, choiceId);
     const correctIndex = question.options.indexOf(question.answer);
 
-    if (session.queue.length) {
+    const nextQuestion = session.queue[0];
+    if (nextQuestion) {
       await tx
         .update(testSession)
         .set({ state: { ...state, session, step: state.step + 1 } satisfies TestSessionState })
@@ -153,7 +187,7 @@ export async function answerTest(sessionId: string, step: number, optionIndex: n
       return {
         correct,
         correctIndex,
-        next: { question: toView(session.queue[0], state.romanizations), remaining: session.queue.length },
+        next: { question: toView(nextQuestion, state.romanizations), remaining: session.queue.length },
       };
     }
 

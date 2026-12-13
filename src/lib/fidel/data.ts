@@ -7,7 +7,8 @@ import { character, characterProgress, contrastGroup, fidelFamily, lesson, lesso
 import { getSession } from "@/lib/auth/server";
 import { canonicalYouTubeUrl } from "./admin-validation";
 import { toFidelOrder, type Character, type Content, type Lesson } from "./content";
-import { lessonStatuses, resumeTarget, type LessonStatus, type Progress, type ResumeTarget } from "./engine";
+import { resumeTarget, type Progress, type ResumeTarget } from "./engine";
+import { resolveLessonAccess, type LessonAccessResult } from "./test-start";
 
 /* Server-side reads for the Fidel course. Content is small (231 characters, a few lessons), so it
    is loaded whole per request and handed to the pure engine. */
@@ -162,19 +163,9 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
   return { id: session.user.id, email: session.user.email, isAdmin: session.user.role === "admin" };
 });
 
-type LessonAccess =
-  | { ok: true; content: Content; lesson: Lesson; status: LessonStatus | "preview" }
-  | { ok: false; reason: "missing" | "locked" };
-
 /** May this viewer open this lesson? Learners: published and unlocked. Admins: anything, as a
     preview (drafts and locked lessons included), and previews never write progress. */
-export async function lessonAccess(viewer: Viewer, lessonId: string): Promise<LessonAccess> {
-  const content = await loadContent();
-  const found = content.lessons.find((l) => l.id === lessonId);
-  if (!found) return { ok: false, reason: "missing" };
-  const statuses = lessonStatuses(content, await loadCompleted(viewer.id));
-  const status = statuses[lessonId];
-  if (status && status !== "locked") return { ok: true, content, lesson: found, status };
-  if (viewer.isAdmin) return { ok: true, content, lesson: found, status: "preview" };
-  return { ok: false, reason: found.status === "published" ? "locked" : "missing" };
+export async function lessonAccess(viewer: Viewer, lessonId: string): Promise<LessonAccessResult> {
+  const [content, completed] = await Promise.all([loadContent(), loadCompleted(viewer.id)]);
+  return resolveLessonAccess(viewer, lessonId, content, completed);
 }

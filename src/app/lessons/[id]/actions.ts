@@ -5,15 +5,65 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
 import { characterProgress, lessonResult, testSession } from "@/db/schema";
-import { lessonAccess, getViewer, loadContent, loadProgress } from "@/lib/fidel/data";
+import { lessonAccess, getViewer, loadCompleted, loadContent, loadContentFrom, loadProgress } from "@/lib/fidel/data";
 import { nextPublishedLessonId } from "@/lib/fidel/content";
-import { createSession, finishSession, planTestResume, planTestStart, submit, type TestSessionState } from "@/lib/fidel/engine";
-import { romanizationsFor, toView, type AnswerResult, type QuestionView } from "@/lib/fidel/view";
+import { finishSession, planTestResume, submit, type TestSessionState } from "@/lib/fidel/engine";
+import { executeStartTest, type StartTestOutcome } from "@/lib/fidel/test-start";
+import { toView, type AnswerResult, type QuestionView } from "@/lib/fidel/view";
 
-type Start =
-  | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number; resumed: boolean }
-  | { ok: false; reason: "other-lesson"; replaceToken: string }
-  | { ok: false; reason: "error" | "conflict"; error: string };
+export async function startTest(
+  lessonId: string,
+  options?: { restart?: boolean; expectedSessionId?: string; replaceToken?: string },
+): Promise<StartTestOutcome> {
+  const viewer = await getViewer();
+  if (!viewer) return { ok: false, reason: "error", error: "Log in to take the test." };
+  const access = await lessonAccess(viewer, lessonId);
+  if (!access.ok) return { ok: false, reason: "error", error: "This lesson isn't available yet." };
+  if (access.status === "preview") return { ok: false, reason: "error", error: "Previews don't record tests." };
+
+  const started = await getDb().transaction(async (tx) => {
+    // One open Test per learner: starting a new one abandons the old. The per-user lock makes two
+    // tabs starting at once take turns, and the shared course lock serializes against concurrent
+    // admin unpublish/reorder commits so an unavailable destination never discards an open test.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${viewer.id}, 0))`);
+    await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtextextended('fidel-course-admin', 0))`);
+
+    return executeStartTest(
+      {
+        loadContent: () => loadContentFrom(tx),
+        loadCompleted: () => loadCompleted(viewer.id, tx),
+        async loadOpenSession() {
+          const [existing] = await tx
+            .select({ id: testSession.id, lessonId: testSession.lessonId, state: testSession.state })
+            .from(testSession)
+            .where(and(eq(testSession.userId, viewer.id), isNull(testSession.finishedAt)))
+            .for("update");
+          return existing ?? null;
+        },
+        loadProgress: () => loadProgress(viewer.id, tx),
+        async replaceOpenSession({ id, lessonId: targetLessonId, state }) {
+          await tx.delete(testSession).where(and(eq(testSession.userId, viewer.id), isNull(testSession.finishedAt)));
+          await tx.insert(testSession).values({ id, userId: viewer.id, lessonId: targetLessonId, state });
+        },
+      },
+      {
+        viewer,
+        lessonId,
+        restart: options?.restart === true,
+        expectedSessionId: typeof options?.expectedSessionId === "string" ? options.expectedSessionId : undefined,
+        replaceToken: typeof options?.replaceToken === "string" ? options.replaceToken : undefined,
+        replacementTokenFor: (sessionId) => replacementToken(viewer.id, sessionId),
+        newSessionId: () => crypto.randomUUID(),
+      },
+    );
+  });
+
+  if (started.ok && !started.resumed) {
+    revalidatePath("/lessons");
+    revalidatePath("/");
+  }
+  return started;
+}
 
 type Resume =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number }
@@ -73,87 +123,6 @@ export async function resumeTest(lessonId: string): Promise<Resume> {
       remaining: existing.state.session.queue.length,
     };
   });
-}
-
-export async function startTest(
-  lessonId: string,
-  options?: { restart?: boolean; expectedSessionId?: string; replaceToken?: string },
-): Promise<Start> {
-  const viewer = await getViewer();
-  if (!viewer) return { ok: false, reason: "error", error: "Log in to take the test." };
-  const access = await lessonAccess(viewer, lessonId);
-  if (!access.ok) return { ok: false, reason: "error", error: "This lesson isn't available yet." };
-  if (access.status === "preview") return { ok: false, reason: "error", error: "Previews don't record tests." };
-
-  const started = await getDb().transaction(async (tx) => {
-    // One open Test per learner: starting a new one abandons the old. The per-user lock makes two
-    // tabs starting at once take turns instead of colliding on the one-open-Test index.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${viewer.id}, 0))`);
-    const [existing] = await tx
-      .select({ id: testSession.id, lessonId: testSession.lessonId, state: testSession.state })
-      .from(testSession)
-      .where(and(eq(testSession.userId, viewer.id), isNull(testSession.finishedAt)))
-      .for("update");
-    const head = existing?.state.session.queue[0];
-
-    const plan = planTestStart(
-      existing
-        ? {
-            id: existing.id,
-            lessonId: existing.lessonId,
-            hasQuestion: !!head,
-            replaceToken: replacementToken(viewer.id, existing.id),
-          }
-        : null,
-      {
-        lessonId,
-        restart: options?.restart === true,
-        expectedSessionId: typeof options?.expectedSessionId === "string" ? options.expectedSessionId : undefined,
-        replaceToken: typeof options?.replaceToken === "string" ? options.replaceToken : undefined,
-      },
-    );
-
-    if (plan.action === "conflict") {
-      return { ok: false as const, reason: "conflict" as const, error: plan.error };
-    }
-
-    if (plan.action === "other-lesson") {
-      return { ok: false as const, reason: "other-lesson" as const, replaceToken: plan.replaceToken };
-    }
-
-    if (plan.action === "resume" && existing && head) {
-      return {
-        ok: true as const,
-        sessionId: existing.id,
-        step: existing.state.step,
-        question: toView(head, existing.state.romanizations),
-        remaining: existing.state.session.queue.length,
-        resumed: true,
-      };
-    }
-
-    const session = createSession(access.content, access.lesson, await loadProgress(viewer.id, tx));
-    const firstQuestion = session.queue[0];
-    if (!firstQuestion) return { ok: false as const, reason: "error" as const, error: "This lesson has no questions yet." };
-    const id = crypto.randomUUID();
-    const state: TestSessionState = { session, step: 0, romanizations: romanizationsFor(session.queue, access.content) };
-    await tx.delete(testSession).where(and(eq(testSession.userId, viewer.id), isNull(testSession.finishedAt)));
-    await tx.insert(testSession).values({ id, userId: viewer.id, lessonId, state });
-    return {
-      ok: true as const,
-      sessionId: id,
-      step: 0,
-      question: toView(firstQuestion, state.romanizations),
-      remaining: session.queue.length,
-      resumed: false,
-    };
-  });
-
-  if (started.ok && !started.resumed) {
-    revalidatePath("/lessons");
-    revalidatePath("/");
-  }
-  return started;
 }
 
 export async function answerTest(sessionId: string, step: number, optionIndex: number): Promise<AnswerResult | { error: string }> {

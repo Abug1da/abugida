@@ -258,8 +258,9 @@ export function orderLessonCharacters(
 
 /**
  * Returns true when there is at least one published lesson positioned after `lessonId` that
- * learners have already completed. Publishing or moving a lesson ahead of such a lesson will
- * re-lock those later lessons in `lessonStatuses()` until learners pass the earlier lesson.
+ * learners have already completed. Already-completed lessons stay accessible in `lessonStatuses()`,
+ * while unfinished lessons after a newly published or moved lesson can become locked until
+ * learners pass the earlier lesson.
  */
 export function hasLaterCompletedLesson(
   lessons: ReadonlyArray<{ id: string; status: "draft" | "published" }>,

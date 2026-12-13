@@ -319,9 +319,10 @@ export function LessonEditor({
           role="note"
           className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
         >
-          Learners have already completed a published lesson positioned after this one. Publishing
-          this lesson here will lock those later lessons for returning learners until they pass this
-          lesson (consider moving it to the end of the course first).
+          Learners have already completed a published lesson positioned after this one.
+          Already-completed lessons stay accessible, but publishing this lesson here can lock later
+          unfinished lessons until returning learners pass this lesson (consider moving it to the
+          end of the course first).
         </div>
       )}
 

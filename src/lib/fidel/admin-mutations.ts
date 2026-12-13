@@ -114,6 +114,13 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+function nextVersionTimestamp(now: Date, previous?: Date): Date {
+  if (previous && now.getTime() <= previous.getTime()) {
+    return new Date(previous.getTime() + 1);
+  }
+  return now;
+}
+
 function normalizeCharacterEdits(
   edits: unknown,
 ):
@@ -287,6 +294,8 @@ export async function saveLessonOp(
       }
     }
 
+    const nextUpdatedAt = nextVersionTimestamp(now, existing.updatedAt);
+
     await tx.updateLesson({
       id: lessonId,
       title: title.value,
@@ -295,7 +304,7 @@ export async function saveLessonOp(
       introVideoUrl: introVideo.value.introVideoUrl,
       introTranscript: transcript.value,
       updatedBy: adminId,
-      updatedAt: now,
+      updatedAt: nextUpdatedAt,
     });
 
     await tx.replaceLessonCharacters(lessonId, uniqueCharIds);
@@ -312,17 +321,21 @@ export async function saveLessonOp(
       "Changes were not saved because the published course would become invalid.",
     );
 
-    return { id: lessonId, updatedAt: now.toISOString() };
+    return { id: lessonId, updatedAt: nextUpdatedAt.toISOString() };
   });
 }
 
 export async function toggleLessonStatusOp(
   store: FidelAdminStore,
   adminId: string,
-  input: { id: string; status: LessonStatusValue },
+  input: { id: string; status: LessonStatusValue; expectedUpdatedAt?: string },
   now: Date = new Date(),
 ): Promise<AdminMutationResult<{ id: string; status: LessonStatusValue }>> {
-  if (!isPlainRecord(input) || typeof input.id !== "string") {
+  if (
+    !isPlainRecord(input) ||
+    typeof input.id !== "string" ||
+    (input.expectedUpdatedAt !== undefined && typeof input.expectedUpdatedAt !== "string")
+  ) {
     return { ok: false, error: "Lesson ID is required." };
   }
   const lessonId = input.id.trim();
@@ -336,14 +349,23 @@ export async function toggleLessonStatusOp(
     if (!existing || existing.module !== "fidel") {
       throw new RollbackError("Lesson not found.");
     }
+    if (
+      input.expectedUpdatedAt !== undefined &&
+      existing.updatedAt.toISOString() !== input.expectedUpdatedAt
+    ) {
+      throw new RollbackError(
+        "This lesson was modified in another tab. The list has been refreshed—review the latest version before changing its status.",
+      );
+    }
     if (existing.status === input.status) {
       return { id: lessonId, status: input.status };
     }
+    const nextUpdatedAt = nextVersionTimestamp(now, existing.updatedAt);
     await tx.updateLessonStatus({
       id: lessonId,
       status: input.status,
       updatedBy: adminId,
-      updatedAt: now,
+      updatedAt: nextUpdatedAt,
     });
     await assertCourseValid(
       tx,

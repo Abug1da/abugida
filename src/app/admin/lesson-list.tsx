@@ -99,12 +99,18 @@ export function LessonList({
 
   const handleToggleStatus = (lesson: Lesson) => {
     const nextStatus = lesson.status === "published" ? "draft" : "published";
+    const expectedUpdatedAt = lessonMeta[lesson.id]?.updatedAt;
     setFeedback(null);
     startTransition(async () => {
       try {
-        const result = await toggleLessonStatusAction({ id: lesson.id, status: nextStatus });
+        const result = await toggleLessonStatusAction({
+          id: lesson.id,
+          status: nextStatus,
+          expectedUpdatedAt,
+        });
         if (!result.ok) {
           setFeedback({ kind: "error", message: result.error, problems: result.problems });
+          router.refresh();
           return;
         }
         setFeedback({
@@ -149,9 +155,9 @@ export function LessonList({
 
       {anyPublishedCompleted && (
         <div role="note" className="rounded-xl border bg-muted/40 p-4 text-sm text-muted-foreground">
-          Learners have already completed published lessons. Publishing a draft or moving a lesson
-          ahead of already-completed lessons will lock later lessons for those learners until they
-          pass the earlier lesson.
+          Learners have already completed published lessons. Already-completed lessons stay
+          accessible, but publishing a draft or moving a lesson ahead of unfinished lessons can lock
+          later unfinished lessons until learners pass the earlier lesson.
         </div>
       )}
 
@@ -230,7 +236,8 @@ export function LessonList({
                 {draftAheadOfCompleted && (
                   <p className="text-xs text-destructive">
                     Publishing here places this lesson ahead of lessons learners have already
-                    completed, locking later lessons until they pass this one.
+                    completed. Completed lessons stay accessible, but later unfinished lessons can
+                    become locked until learners pass this lesson.
                   </p>
                 )}
               </div>

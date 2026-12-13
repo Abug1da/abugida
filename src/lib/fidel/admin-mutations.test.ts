@@ -312,6 +312,54 @@ test("toggleLessonStatusOp: publishes valid drafts, unpublishes safely, and roll
   assert.equal(getState().lessons.find((l) => l.id === "fidel-09")?.status, "published");
 });
 
+test("toggleLessonStatusOp: rejects publishing an unseen draft revision and advances updatedAt monotonically", async () => {
+  const { store, getState, getUpdatedAt } = createMemoryStore();
+  const sameMs = new Date("2026-12-03T10:00:00.000Z");
+
+  const unpub = await toggleLessonStatusOp(
+    store,
+    "admin-1",
+    { id: "fidel-09", status: "draft", expectedUpdatedAt: INITIAL_UPDATED_AT.toISOString() },
+    sameMs,
+  );
+  assert.equal(unpub.ok, true);
+  const afterUnpub = getUpdatedAt("fidel-09");
+  assert.ok(afterUnpub, "expected updatedAt after unpublish");
+
+  // Another admin edits the draft in the same millisecond -> version timestamp still advances strictly
+  const l9 = getState().lessons.find((l) => l.id === "fidel-09");
+  assert.ok(l9, "expected lesson 9");
+  const edited = await saveLessonOp(
+    store,
+    "admin-2",
+    {
+      id: l9.id,
+      title: "The 6th order (edited)",
+      status: "draft",
+      introVideoUrl: "",
+      introTranscript: "",
+      characterIds: l9.characterIds,
+      expectedUpdatedAt: afterUnpub.toISOString(),
+    },
+    sameMs,
+  );
+  assert.equal(edited.ok, true);
+  if (edited.ok) {
+    assert.notEqual(edited.data.updatedAt, afterUnpub.toISOString());
+  }
+
+  // First admin tries to publish from the stale list snapshot -> rejected
+  const stalePublish = await toggleLessonStatusOp(
+    store,
+    "admin-1",
+    { id: "fidel-09", status: "published", expectedUpdatedAt: afterUnpub.toISOString() },
+    sameMs,
+  );
+  assert.equal(stalePublish.ok, false);
+  assert.match(stalePublish.error, /modified in another tab/i);
+  assert.equal(getState().lessons.find((l) => l.id === "fidel-09")?.status, "draft");
+});
+
 test("toggleLessonStatusOp: blocks unpublishing lesson 1 when lesson 2 depends on its sounds", async () => {
   const custom = seedContent();
   const l1 = custom.lessons[0];

@@ -4,8 +4,18 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PASS_SCORE_PERCENT } from "@/lib/fidel/engine";
+import {
+  getInitialLessonStep,
+  getLessonSteps,
+  getNextLessonStep,
+  resolveLessonIntro,
+  resolveLessonStep,
+  type LessonIntro,
+  type LessonStep,
+} from "@/lib/fidel/steps";
 import type { AnswerResult, QuestionView } from "@/lib/fidel/view";
 import { answerTest, resumeTest, startTest } from "./actions";
+import { IntroStep } from "./intro-step";
 import { LearnCards, type Card } from "./learn-cards";
 import { Quiz, type QuizStart } from "./quiz";
 
@@ -16,29 +26,39 @@ type StartedTest = {
   question: QuestionView;
   remaining: number;
 };
-type Step = "learn" | "practice" | "test";
 type TestMode =
   | { kind: "ready"; replaceToken?: string; staleOtherLesson?: boolean }
   | { kind: "resume" }
   | { kind: "start"; replaceToken?: string };
-const STEPS: { id: Step; label: string }[] = [
-  { id: "learn", label: "Learn" },
-  { id: "practice", label: "Practice" },
-  { id: "test", label: "Test" },
-];
 
-// Intro (video and transcript) arrives with the admin; until then lessons start at Learn
-// unless the learner has an unfinished Test for this lesson to resume.
+// Lessons with an intro video start at Intro; lessons without one start at Learn.
+// Resuming an unfinished Test for this lesson always lands directly on Test.
 export function LessonPlayer(props: {
   lessonId: string;
+  lessonTitle: string;
+  intro: LessonIntro | null;
   cards: Card[];
   practice: PracticeQuestion[];
   preview: boolean;
   alreadyComplete: boolean;
   hasOpenTest: boolean;
 }) {
-  const [step, setStep] = useState<Step>(props.hasOpenTest ? "test" : "learn");
-  const [testMode, setTestMode] = useState<TestMode>(props.hasOpenTest ? { kind: "resume" } : { kind: "ready" });
+  const intro = props.intro
+    ? resolveLessonIntro({
+        introVideoUrl: props.intro.videoUrl,
+        introTranscript: props.intro.transcript,
+      })
+    : null;
+  const hasIntro = intro !== null;
+  const steps = getLessonSteps(hasIntro);
+  const resumeOpenTest = props.hasOpenTest && !props.preview;
+
+  const [step, setStep] = useState<LessonStep>(() =>
+    getInitialLessonStep({ hasIntro, hasOpenTest: props.hasOpenTest, preview: props.preview }),
+  );
+  const [testMode, setTestMode] = useState<TestMode>(
+    resumeOpenTest ? { kind: "resume" } : { kind: "ready" },
+  );
   const [run, setRun] = useState(0); // remounts a quiz to start it again
   const [resumedMidTest, setResumedMidTest] = useState(false);
   const activeSessionId = useRef<string | null>(null);
@@ -62,7 +82,8 @@ export function LessonPlayer(props: {
     return () => window.removeEventListener("pageshow", onPageShow);
   }, [step]);
 
-  const selectStep = (next: Step) => {
+  const selectStep = (requested: LessonStep) => {
+    const next = resolveLessonStep(requested, hasIntro);
     if (next === step) return;
     if (step === "test") {
       activeRun.current++;
@@ -187,19 +208,45 @@ export function LessonPlayer(props: {
 
   return (
     <div className="flex flex-col gap-6">
-      <nav className="flex gap-2" aria-label="Lesson steps">
-        {STEPS.map((s) => (
-          <Button key={s.id} variant={step === s.id ? "default" : "outline"} onClick={() => selectStep(s.id)} aria-current={step === s.id ? "step" : undefined}>
+      <nav className="flex flex-wrap gap-2" aria-label="Lesson steps">
+        {steps.map((s) => (
+          <Button
+            key={s.id}
+            type="button"
+            variant={step === s.id ? "default" : "outline"}
+            onClick={() => selectStep(s.id)}
+            aria-current={step === s.id ? "step" : undefined}
+          >
             {s.label}
           </Button>
         ))}
       </nav>
 
+      {step === "intro" && intro && (
+        <IntroStep
+          lessonTitle={props.lessonTitle}
+          videoUrl={intro.videoUrl}
+          transcript={intro.transcript}
+          onNext={() => {
+            const next = getNextLessonStep("intro", hasIntro);
+            if (next) selectStep(next);
+          }}
+        />
+      )}
+
       {step === "learn" && (
         <div className="flex flex-col gap-4">
           <LearnCards cards={props.cards} />
           <div>
-            <Button onClick={() => selectStep("practice")}>Practice these</Button>
+            <Button
+              type="button"
+              onClick={() => {
+                const next = getNextLessonStep("learn", hasIntro);
+                if (next) selectStep(next);
+              }}
+            >
+              Practice these
+            </Button>
           </div>
         </div>
       )}

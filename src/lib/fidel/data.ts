@@ -5,7 +5,6 @@ import type { Db, Tx } from "@/db";
 import { getDb } from "@/db";
 import { character, characterProgress, contrastGroup, fidelFamily, lesson, lessonCharacter, lessonResult, testSession, user } from "@/db/schema";
 import { getSession } from "@/lib/auth/server";
-import { canonicalYouTubeUrl } from "./admin-validation";
 import { toFidelOrder, type Character, type Content, type Lesson } from "./content";
 import { resumeTarget, type Progress, type ResumeTarget } from "./engine";
 import { resolveLessonAccess, type LessonAccessResult } from "./test-start";
@@ -42,7 +41,7 @@ export async function loadContentFrom(db: Db | Tx): Promise<Content> {
     status: l.status,
     characterIds: links.filter((x) => x.lessonId === l.id).map((x) => x.characterId),
     introVideoId: l.introVideoId,
-    introVideoUrl: l.introVideoUrl ?? (l.introVideoId ? canonicalYouTubeUrl(l.introVideoId) : null),
+    introVideoUrl: l.introVideoUrl,
     introTranscript: l.introTranscript,
   }));
   return { characters, lessons: out };

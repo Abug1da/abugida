@@ -3,12 +3,15 @@
 import { createHash } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { getDb } from "@/db";
 import { characterProgress, lessonResult, testSession } from "@/db/schema";
 import { lessonAccess, getViewer, loadContent, loadProgress } from "@/lib/fidel/data";
 import { nextPublishedLessonId } from "@/lib/fidel/content";
 import { createSession, finishSession, planTestResume, planTestStart, submit, type TestSessionState } from "@/lib/fidel/engine";
 import { romanizationsFor, toView, type AnswerResult, type QuestionView } from "@/lib/fidel/view";
+import { elapsedMs, log } from "@/lib/log";
+import { getRequestId } from "@/lib/request-context";
 
 type Start =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number; resumed: boolean }
@@ -27,9 +30,23 @@ function replacementToken(userId: string, sessionId: string): string {
   return createHash("sha256").update(`replace-test-session:${userId}:${sessionId}`).digest("hex");
 }
 
-/** Read-only resume for automatic mount/restore paths: returns the open Test only when it
-    belongs to `lessonId`, and never creates or deletes any session. */
-export async function resumeTest(lessonId: string): Promise<Resume> {
+async function withActionErrorLogging<T>(route: string, run: () => Promise<T>): Promise<T> {
+  const startedAt = performance.now();
+  try {
+    return await run();
+  } catch (error) {
+    unstable_rethrow(error);
+    log.error("Lesson test action failed", {
+      requestId: await getRequestId(),
+      route,
+      duration: elapsedMs(startedAt),
+      error,
+    });
+    throw error;
+  }
+}
+
+async function resumeTestImpl(lessonId: string): Promise<Resume> {
   const viewer = await getViewer();
   if (!viewer) return { ok: false, reason: "error", error: "Log in to take the test." };
   const access = await lessonAccess(viewer, lessonId);
@@ -75,7 +92,7 @@ export async function resumeTest(lessonId: string): Promise<Resume> {
   });
 }
 
-export async function startTest(
+async function startTestImpl(
   lessonId: string,
   options?: { restart?: boolean; expectedSessionId?: string; replaceToken?: string },
 ): Promise<Start> {
@@ -156,7 +173,7 @@ export async function startTest(
   return started;
 }
 
-export async function answerTest(sessionId: string, step: number, optionIndex: number): Promise<AnswerResult | { error: string }> {
+async function answerTestImpl(sessionId: string, step: number, optionIndex: number): Promise<AnswerResult | { error: string }> {
   const viewer = await getViewer();
   if (!viewer) return { error: "Log in to take the test." };
   const content = await loadContent();
@@ -238,4 +255,21 @@ export async function answerTest(sessionId: string, step: number, optionIndex: n
     revalidatePath("/");
   }
   return result;
+}
+
+/** Read-only resume for automatic mount/restore paths: returns the open Test only when it
+    belongs to `lessonId`, and never creates or deletes any session. */
+export async function resumeTest(lessonId: string): Promise<Resume> {
+  return withActionErrorLogging("action:resumeTest", () => resumeTestImpl(lessonId));
+}
+
+export async function startTest(
+  lessonId: string,
+  options?: { restart?: boolean; expectedSessionId?: string; replaceToken?: string },
+): Promise<Start> {
+  return withActionErrorLogging("action:startTest", () => startTestImpl(lessonId, options));
+}
+
+export async function answerTest(sessionId: string, step: number, optionIndex: number): Promise<AnswerResult | { error: string }> {
+  return withActionErrorLogging("action:answerTest", () => answerTestImpl(sessionId, step, optionIndex));
 }

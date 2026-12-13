@@ -7,8 +7,10 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../../db/schema.ts";
 import { type Email, sendEmail } from "../email/send.ts";
 import { resetPassword, verifyEmail } from "../email/templates.ts";
+import { elapsedMs, log } from "../log.ts";
+import { extractRequestId } from "../request-id.ts";
 import { assertSignUpTermsAccepted, stampTermsAcceptedAt, TERMS_ACCEPTED_AT_FIELD } from "./consent.ts";
-import { type EmailSendStore, sendLimitedEmail } from "./email-canonical.ts";
+import { EMAILS_PER_HOUR, type EmailSendStore, sendLimitedEmail } from "./email-canonical.ts";
 import { createPostgresLoginBackoffStore, hashAccountEmail, loginBackoffPlugin } from "./login-backoff.ts";
 import { passwordPolicyPlugin } from "./password-policy.ts";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "./password-rules.ts";
@@ -45,9 +47,18 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
   // inbox across all IPs (while still delivering to the exact address typed) so nobody can flood
   // one inbox or burn the provider's daily quota. Runs in the background so the response time
   // never hints at whether an account exists.
-  function sendLimited(userId: string, kind: "verify" | "reset", email: Email) {
-    void sendLimitedEmail(emailSendStore, sendEmail, userId, kind, email).catch((error) =>
-      console.error(`email: ${kind} for ${userId} failed`, error),
+  function sendLimited(userId: string, kind: "verify" | "reset", email: Email, request?: Request) {
+    const requestId = request ? extractRequestId(request.headers) : undefined;
+    const startedAt = performance.now();
+    void sendLimitedEmail(emailSendStore, sendEmail, userId, kind, email, EMAILS_PER_HOUR, requestId).catch((error) =>
+      log.error("Auth email delivery failed", {
+        requestId,
+        route: "auth:email",
+        duration: elapsedMs(startedAt),
+        kind,
+        userId,
+        error,
+      }),
     );
   }
 
@@ -64,7 +75,8 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       // instead of 422 USER_ALREADY_EXISTS. Clicking the verification link still auto-signs in.
       requireEmailVerification: false,
       autoSignIn: false,
-      sendResetPassword: async ({ user, url }) => sendLimited(user.id, "reset", resetPassword(user.email, url)),
+      sendResetPassword: async ({ user, url }, request) =>
+        sendLimited(user.id, "reset", resetPassword(user.email, url), request),
       resetPasswordTokenExpiresIn: 60 * 60,
       revokeSessionsOnPasswordReset: true,
       // Following a reset link proves the inbox is theirs; also clear any login backoff.
@@ -77,7 +89,8 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       sendOnSignUp: true,
       autoSignInAfterVerification: true,
       expiresIn: 24 * 60 * 60,
-      sendVerificationEmail: async ({ user, url }) => sendLimited(user.id, "verify", verifyEmail(user.email, url)),
+      sendVerificationEmail: async ({ user, url }, request) =>
+        sendLimited(user.id, "verify", verifyEmail(user.email, url), request),
     },
     user: {
       additionalFields: {

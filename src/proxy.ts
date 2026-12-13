@@ -27,5 +27,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // Exclude only exact asset endpoints so unmatched paths like /_next/image/foo or /favicon.ico/foo
+  // still run Proxy and receive a nonce-based CSP on their HTML 404 response.
+  matcher: ["/((?!_next/static/|_next/image$|favicon\\.ico$).*)"],
 };

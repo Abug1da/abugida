@@ -24,7 +24,7 @@ import { test } from "node:test";
 });
 
 const { NextRequest } = await import("next/server");
-const { proxy } = await import("./proxy.ts");
+const { config, proxy } = await import("./proxy.ts");
 
 function withEnv(overrides: Record<string, string | undefined>, fn: () => void) {
   const saved: Record<string, string | undefined> = {};
@@ -87,4 +87,27 @@ test("proxy: sets X-Robots-Tag outside production alongside CSP", () => {
     assert.equal(res.headers.get("x-robots-tag"), "noindex, nofollow");
     assert.ok(extractNonce(res.headers.get("content-security-policy")));
   });
+});
+
+test("proxy config matcher: excludes only real static/image/favicon paths and matches fallback paths", () => {
+  const [pattern] = config.matcher;
+  assert.equal(typeof pattern, "string");
+  const regex = new RegExp(`^${pattern}$`);
+
+  for (const excluded of ["/_next/static/chunks/app.js", "/_next/image", "/favicon.ico"]) {
+    assert.equal(regex.test(excluded), false, `expected ${excluded} to bypass proxy`);
+  }
+
+  for (const matched of [
+    "/",
+    "/login",
+    "/_next/static",
+    "/_next/static-fake",
+    "/_next/image/not-found",
+    "/_next/image-fake",
+    "/favicon.ico/not-found",
+    "/favicon.ico-fake",
+  ]) {
+    assert.equal(regex.test(matched), true, `expected ${matched} to run through proxy`);
+  }
 });

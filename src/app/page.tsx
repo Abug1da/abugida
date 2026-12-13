@@ -96,7 +96,7 @@ export default function Home() {
   return (
     <main className="mx-auto flex w-full max-w-page flex-1 flex-col gap-section px-gutter py-section">
       <section className="flex flex-col gap-6">
-        <p lang="am" className="font-fidel text-6xl leading-tight text-primary sm:text-7xl">
+        <p lang="am" className="font-fidel text-6xl leading-snug text-primary sm:text-7xl">
           ሀ ለ ሐ መ
         </p>
         <h1 className="max-w-reading text-4xl font-semibold tracking-tight sm:text-5xl">
@@ -137,7 +137,7 @@ export default function Home() {
         <ul className="grid grid-cols-7 border-y py-6 text-center">
           {orders.map((order) => (
             <li key={order.fidel} className="flex flex-col items-center gap-2">
-              <span lang="am" className="font-fidel text-3xl sm:text-5xl md:text-6xl">
+              <span lang="am" className="font-fidel text-3xl leading-snug sm:text-5xl md:text-6xl">
                 {order.fidel}
               </span>
               <span className="text-sm text-muted-foreground">{order.sound}</span>

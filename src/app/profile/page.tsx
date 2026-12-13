@@ -58,7 +58,7 @@ export default async function Page() {
     <main className="mx-auto flex w-full max-w-page flex-1 flex-col gap-8 px-gutter py-section">
       <section className="flex flex-col gap-2">
         <h1 className="text-3xl font-semibold tracking-tight">Your profile</h1>
-        <p className="text-muted-foreground">Signed in as {viewer.email}.</p>
+        <p className="break-words text-muted-foreground">Signed in as {viewer.email}.</p>
       </section>
 
       <Card>

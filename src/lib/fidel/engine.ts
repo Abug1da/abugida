@@ -219,35 +219,36 @@ interface OpenSessionRef {
   id: string
   lessonId: string
   hasQuestion: boolean
+  replaceToken: string
 }
 
 interface StartTestRequest {
   lessonId: string
   restart?: boolean
   expectedSessionId?: string
-  replaceSessionId?: string
+  replaceToken?: string
 }
 
 type TestStartPlan =
   | { action: 'resume' }
   | { action: 'create' }
-  | { action: 'other-lesson'; otherSessionId: string }
+  | { action: 'other-lesson'; replaceToken: string }
   | { action: 'conflict'; error: string }
 type TestResumePlan =
   | { action: 'resume' }
   | { action: 'miss'; reason: 'none' }
-  | { action: 'miss'; reason: 'other-lesson'; otherSessionId: string }
+  | { action: 'miss'; reason: 'other-lesson'; replaceToken: string }
 
 /** Decide whether an automatic resume-only lookup should resume an open session without ever
     writing or deleting another lesson's unfinished session. */
 export function planTestResume(existing: OpenSessionRef | null, lessonId: string): TestResumePlan {
   if (!existing || !existing.hasQuestion) return { action: 'miss', reason: 'none' }
-  if (existing.lessonId !== lessonId) return { action: 'miss', reason: 'other-lesson', otherSessionId: existing.id }
+  if (existing.lessonId !== lessonId) return { action: 'miss', reason: 'other-lesson', replaceToken: existing.replaceToken }
   return { action: 'resume' }
 }
 
 /** Decide whether starting a Test should resume the open session, create a fresh one, require
-    explicit session-scoped confirmation before replacing another lesson's open session, or reject
+    explicit token-scoped confirmation before replacing another lesson's open session, or reject
     a stale restart request so an older tab can never discard a newer open session or duplicate an
     already-ended reset. */
 export function planTestStart(existing: OpenSessionRef | null, req: StartTestRequest): TestStartPlan {
@@ -274,8 +275,8 @@ export function planTestStart(existing: OpenSessionRef | null, req: StartTestReq
     if (existing.lessonId === req.lessonId) {
       return { action: 'resume' }
     }
-    if (req.replaceSessionId !== existing.id) {
-      return { action: 'other-lesson', otherSessionId: existing.id }
+    if (!req.replaceToken || req.replaceToken !== existing.replaceToken) {
+      return { action: 'other-lesson', replaceToken: existing.replaceToken }
     }
   }
   return { action: 'create' }

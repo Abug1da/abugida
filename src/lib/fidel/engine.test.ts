@@ -238,45 +238,58 @@ test('resumeTarget: caught-up user gets next unlocked lesson; all-complete and e
 test('planTestResume: only resumes matching open session and never replaces another lesson', () => {
   assert.deepEqual(planTestResume(null, 'fidel-01'), { action: 'miss', reason: 'none' })
   assert.deepEqual(
-    planTestResume({ id: 's1', lessonId: 'fidel-01', hasQuestion: false }, 'fidel-01'),
+    planTestResume({ id: 's1', lessonId: 'fidel-01', hasQuestion: false, replaceToken: 'tok-s1' }, 'fidel-01'),
     { action: 'miss', reason: 'none' },
   )
   assert.deepEqual(
-    planTestResume({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, 'fidel-01'),
+    planTestResume({ id: 's1', lessonId: 'fidel-01', hasQuestion: true, replaceToken: 'tok-s1' }, 'fidel-01'),
     { action: 'resume' },
   )
   assert.deepEqual(
-    planTestResume({ id: 's2', lessonId: 'fidel-02', hasQuestion: true }, 'fidel-01'),
-    { action: 'miss', reason: 'other-lesson', otherSessionId: 's2' },
+    planTestResume({ id: 's2', lessonId: 'fidel-02', hasQuestion: true, replaceToken: 'tok-s2' }, 'fidel-01'),
+    { action: 'miss', reason: 'other-lesson', replaceToken: 'tok-s2' },
   )
 })
 
-test('planTestStart: resumes matching open session, guards another lesson by session ID, and creates when none or empty', () => {
+test('planTestStart: resumes matching open session, guards another lesson by opaque token, and creates when none or empty', () => {
   assert.deepEqual(planTestStart(null, { lessonId: 'fidel-01' }), { action: 'create' })
   assert.deepEqual(
-    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-01' }),
+    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true, replaceToken: 'tok-s1' }, { lessonId: 'fidel-01' }),
     { action: 'resume' },
   )
   assert.deepEqual(
-    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: false }, { lessonId: 'fidel-01' }),
+    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: false, replaceToken: 'tok-s1' }, { lessonId: 'fidel-01' }),
     { action: 'create' },
   )
   assert.deepEqual(
-    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: false }, { lessonId: 'fidel-02' }),
+    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: false, replaceToken: 'tok-s1' }, { lessonId: 'fidel-02' }),
     { action: 'create' },
   )
-  // Another lesson's live open test must never be replaced without confirming its exact session ID.
+  // Another lesson's live open test must never be replaced without confirming its opaque replacement token.
   assert.deepEqual(
-    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-02' }),
-    { action: 'other-lesson', otherSessionId: 's1' },
+    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true, replaceToken: 'tok-s1' }, { lessonId: 'fidel-02' }),
+    { action: 'other-lesson', replaceToken: 'tok-s1' },
   )
-  // Stale confirmation for an older session ID must not delete a newer unfinished attempt.
+  // Passing the raw session ID or a stale confirmation token must not delete a live attempt.
   assert.deepEqual(
-    planTestStart({ id: 's2', lessonId: 'fidel-03', hasQuestion: true }, { lessonId: 'fidel-02', replaceSessionId: 's1' }),
-    { action: 'other-lesson', otherSessionId: 's2' },
+    planTestStart(
+      { id: 's1', lessonId: 'fidel-01', hasQuestion: true, replaceToken: 'tok-s1' },
+      { lessonId: 'fidel-02', replaceToken: 's1' },
+    ),
+    { action: 'other-lesson', replaceToken: 'tok-s1' },
   )
   assert.deepEqual(
-    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-02', replaceSessionId: 's1' }),
+    planTestStart(
+      { id: 's2', lessonId: 'fidel-03', hasQuestion: true, replaceToken: 'tok-s2' },
+      { lessonId: 'fidel-02', replaceToken: 'tok-s1' },
+    ),
+    { action: 'other-lesson', replaceToken: 'tok-s2' },
+  )
+  assert.deepEqual(
+    planTestStart(
+      { id: 's1', lessonId: 'fidel-01', hasQuestion: true, replaceToken: 'tok-s1' },
+      { lessonId: 'fidel-02', replaceToken: 'tok-s1' },
+    ),
     { action: 'create' },
   )
 })
@@ -285,7 +298,7 @@ test('planTestStart: restart only replaces the exact matching open session and n
   // Matching session ID and lesson ID -> allowed to replace.
   assert.deepEqual(
     planTestStart(
-      { id: 's1', lessonId: 'fidel-01', hasQuestion: true },
+      { id: 's1', lessonId: 'fidel-01', hasQuestion: true, replaceToken: 'tok-s1' },
       { lessonId: 'fidel-01', restart: true, expectedSessionId: 's1' },
     ),
     { action: 'create' },
@@ -299,7 +312,7 @@ test('planTestStart: restart only replaces the exact matching open session and n
 
   // Newer session on same lesson -> conflict without deleting.
   const sameLessonConflict = planTestStart(
-    { id: 's2', lessonId: 'fidel-01', hasQuestion: true },
+    { id: 's2', lessonId: 'fidel-01', hasQuestion: true, replaceToken: 'tok-s2' },
     { lessonId: 'fidel-01', restart: true, expectedSessionId: 's1' },
   )
   assert.equal(sameLessonConflict.action, 'conflict')
@@ -307,7 +320,7 @@ test('planTestStart: restart only replaces the exact matching open session and n
 
   // Newer session on another lesson -> conflict without deleting.
   const otherLessonConflict = planTestStart(
-    { id: 's2', lessonId: 'fidel-02', hasQuestion: true },
+    { id: 's2', lessonId: 'fidel-02', hasQuestion: true, replaceToken: 'tok-s2' },
     { lessonId: 'fidel-01', restart: true, expectedSessionId: 's1' },
   )
   assert.equal(otherLessonConflict.action, 'conflict')
@@ -315,12 +328,15 @@ test('planTestStart: restart only replaces the exact matching open session and n
 
   // Missing expectedSessionId or cross-lesson ID reuse -> conflict without deleting.
   assert.equal(
-    planTestStart({ id: 's1', lessonId: 'fidel-01', hasQuestion: true }, { lessonId: 'fidel-01', restart: true }).action,
+    planTestStart(
+      { id: 's1', lessonId: 'fidel-01', hasQuestion: true, replaceToken: 'tok-s1' },
+      { lessonId: 'fidel-01', restart: true },
+    ).action,
     'conflict',
   )
   assert.equal(
     planTestStart(
-      { id: 's1', lessonId: 'fidel-02', hasQuestion: true },
+      { id: 's1', lessonId: 'fidel-02', hasQuestion: true, replaceToken: 'tok-s1' },
       { lessonId: 'fidel-01', restart: true, expectedSessionId: 's1' },
     ).action,
     'conflict',

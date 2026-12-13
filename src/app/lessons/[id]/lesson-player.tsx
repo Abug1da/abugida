@@ -18,9 +18,9 @@ type StartedTest = {
 };
 type Step = "learn" | "practice" | "test";
 type TestMode =
-  | { kind: "ready"; otherSessionId?: string; staleOtherLesson?: boolean }
+  | { kind: "ready"; replaceToken?: string; staleOtherLesson?: boolean }
   | { kind: "resume" }
-  | { kind: "start"; replaceSessionId?: string };
+  | { kind: "start"; replaceToken?: string };
 const STEPS: { id: Step; label: string }[] = [
   { id: "learn", label: "Learn" },
   { id: "practice", label: "Practice" },
@@ -78,13 +78,13 @@ export function LessonPlayer(props: {
     setStep(next);
   };
 
-  const beginTest = (replaceSessionId?: string) => {
+  const beginTest = (replaceToken?: string) => {
     activeRun.current++;
     activeSessionId.current = null;
     pendingRestartSessionId.current = null;
     setResumedMidTest(false);
     setStep("test");
-    setTestMode({ kind: "start", replaceSessionId });
+    setTestMode({ kind: "start", replaceToken });
     setRun((r) => r + 1);
   };
 
@@ -130,7 +130,7 @@ export function LessonPlayer(props: {
           setResumedMidTest(false);
           setTestMode({
             kind: "ready",
-            otherSessionId: resumed.reason === "other-lesson" ? resumed.otherSessionId : undefined,
+            replaceToken: resumed.reason === "other-lesson" ? resumed.replaceToken : undefined,
           });
         }
         // Quiz unmounts on the next render when testMode switches to "ready".
@@ -148,10 +148,10 @@ export function LessonPlayer(props: {
     }
 
     const expectedSessionId = pendingRestartSessionId.current;
-    const replaceSessionId = testMode.kind === "start" ? testMode.replaceSessionId : undefined;
+    const replaceToken = testMode.kind === "start" ? testMode.replaceToken : undefined;
     const started = expectedSessionId
       ? await startTest(props.lessonId, { restart: true, expectedSessionId })
-      : await startTest(props.lessonId, replaceSessionId ? { replaceSessionId } : undefined);
+      : await startTest(props.lessonId, replaceToken ? { replaceToken } : undefined);
     if (!started.ok) {
       if (started.reason === "other-lesson") {
         if (activeRun.current === token) {
@@ -160,8 +160,8 @@ export function LessonPlayer(props: {
           setResumedMidTest(false);
           setTestMode({
             kind: "ready",
-            otherSessionId: started.otherSessionId,
-            staleOtherLesson: Boolean(replaceSessionId),
+            replaceToken: started.replaceToken,
+            staleOtherLesson: Boolean(replaceToken),
           });
         }
         // Quiz unmounts on the next render when testMode switches to "ready".
@@ -233,7 +233,7 @@ export function LessonPlayer(props: {
                 : `Score ${PASS_SCORE_PERCENT}% or more to unlock the next lesson.`}{" "}
               Only your first answer to each question counts.
             </p>
-            {testMode.otherSessionId && (
+            {testMode.replaceToken && (
               <p className="text-sm text-muted-foreground">
                 {testMode.staleOtherLesson
                   ? "A newer unfinished test is open in another lesson. Starting this test will replace it."
@@ -241,8 +241,8 @@ export function LessonPlayer(props: {
               </p>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => beginTest(testMode.otherSessionId)}>Take the test</Button>
-              {testMode.otherSessionId && (
+              <Button onClick={() => beginTest(testMode.replaceToken)}>Take the test</Button>
+              {testMode.replaceToken && (
                 <Link href="/lessons" className={buttonVariants({ variant: "outline" })}>
                   Back to lessons
                 </Link>

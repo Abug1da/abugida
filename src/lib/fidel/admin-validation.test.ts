@@ -136,6 +136,18 @@ test("normalizeIntroVideo: accepts blank, media.theabugida.org video URLs, and R
   );
   assert.equal(resolveIntroVideoUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), null);
 
+  // Normalized URL length limit (512 chars) is enforced identically at save time and playback time.
+  const maxKeyLen = 512 - `${MEDIA_ORIGIN}/`.length;
+  const exactLimitKey = `video/${"a".repeat(maxKeyLen - "video/".length - ".mp4".length)}.mp4`;
+  const exactLimitRes = normalizeIntroVideo(exactLimitKey);
+  assert.equal(exactLimitRes.ok, true);
+  if (exactLimitRes.ok) {
+    assert.equal(exactLimitRes.value.introVideoUrl?.length, 512);
+    assert.equal(resolveIntroVideoUrl(exactLimitRes.value.introVideoUrl), exactLimitRes.value.introVideoUrl);
+  }
+  const overLimitKey = `video/${"a".repeat(maxKeyLen - "video/".length - ".mp4".length + 1)}.mp4`;
+  assert.equal(normalizeIntroVideo(overLimitKey).ok, false);
+
   for (const bad of [
     "dQw4w9WgXcQ",
     "https://www.youtube.com/watch?v=dQw4w9WgXcQ",

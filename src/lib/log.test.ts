@@ -221,10 +221,13 @@ test("redactString: never leaks credentials or emails split across the 4000-char
   assert.equal(cleanedUnbroken, "postgres://[REDACTED]...[truncated]");
 });
 
-test("redactString: redacts long (>256 char) URL credentials within the scan bound", () => {
+test("redactString: redacts long (>256 char) and @-containing URL credentials within the scan bound", () => {
   const longPassword = "a".repeat(300);
-  const cleaned = redactString(`https://u:${longPassword}@localhost/path`);
-  assert.equal(cleaned, "https://[REDACTED]@localhost/path");
+  assert.equal(redactString(`https://u:${longPassword}@localhost/path`), "https://[REDACTED]@localhost/path");
+  assert.equal(
+    redactString("postgres://u:alpha@beta@localhost:5432/db"),
+    "postgres://[REDACTED]@localhost:5432/db",
+  );
 });
 
 test("redactString: bounds oversized inputs and stays linear-time on pathological strings (ReDoS guard)", () => {

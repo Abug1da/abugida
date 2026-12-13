@@ -38,9 +38,9 @@ export default async function Page({ params }: PageProps<"/lessons/[id]">) {
   } catch (error) {
     if (access.status !== "preview") throw error;
   }
-  const cards = lesson.characterIds.map((cid) => {
+  const cards = lesson.characterIds.flatMap((cid) => {
     const c = content.characters[cid];
-    return { fidel: c.id, romanization: c.romanization, audioUrl: c.audioUrl };
+    return c ? [{ fidel: c.id, romanization: c.romanization, audioUrl: c.audioUrl }] : [];
   });
 
   return (

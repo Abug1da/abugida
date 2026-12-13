@@ -88,8 +88,10 @@ test("sendEmail: POSTs to Resend with bearer key and throws on non-2xx", async (
       },
     );
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, "https://api.resend.com/emails");
-    assert.equal((calls[0].init?.headers as Record<string, string>).Authorization, "Bearer re_test_key");
+    const [call] = calls;
+    assert.ok(call);
+    assert.equal(call.url, "https://api.resend.com/emails");
+    assert.equal((call.init?.headers as Record<string, string>).Authorization, "Bearer re_test_key");
 
     globalThis.fetch = (async () => new Response("rate limited", { status: 429 })) as typeof fetch;
     await withEnv({ RESEND_API_KEY: "re_test_key", EMAIL_CAPTURE_FILE: undefined }, async () => {

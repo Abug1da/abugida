@@ -1,10 +1,25 @@
-import { NextResponse } from "next/server";
-import { isProductionEnvironment } from "@/lib/env";
+import { NextResponse, type NextRequest } from "next/server";
+import { buildContentSecurityPolicy, generateNonce } from "./lib/csp.ts";
+import { isProductionEnvironment } from "./lib/env.ts";
 
-// Prevent search engines from indexing non-production deployments (staging, PR previews, local).
+// Attach a per-request nonce-based Content-Security-Policy and (outside production) prevent
+// search engines from indexing non-production deployments (staging, PR previews, local).
 // Checked at request time so it follows the runtime environment rather than build-time env.
-export function proxy() {
-  const response = NextResponse.next();
+export function proxy(request: NextRequest) {
+  const nonce = generateNonce();
+  const csp = buildContentSecurityPolicy(nonce);
+
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", csp);
+
+  const response = NextResponse.next({
+    request: {
+      headers: requestHeaders,
+    },
+  });
+  response.headers.set("Content-Security-Policy", csp);
+
   if (!isProductionEnvironment()) {
     response.headers.set("X-Robots-Tag", "noindex, nofollow");
   }
@@ -12,5 +27,7 @@ export function proxy() {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // Exclude only exact asset endpoints so unmatched paths like /_next/image/foo or /favicon.ico/foo
+  // still run Proxy and receive a nonce-based CSP on their HTML 404 response.
+  matcher: ["/((?!_next/static/|_next/image$|favicon\\.ico$).*)"],
 };

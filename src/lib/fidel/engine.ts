@@ -219,30 +219,46 @@ interface OpenSessionRef {
   id: string
   lessonId: string
   hasQuestion: boolean
+  replaceToken: string
 }
 
 interface StartTestRequest {
   lessonId: string
   restart?: boolean
   expectedSessionId?: string
+  replaceToken?: string
 }
 
-type TestStartPlan = { action: 'resume' } | { action: 'create' } | { action: 'conflict'; error: string }
-type TestResumePlan = { action: 'resume' } | { action: 'miss'; reason: 'none' | 'other-lesson' }
+type TestStartPlan =
+  | { action: 'resume' }
+  | { action: 'create' }
+  | { action: 'other-lesson'; replaceToken: string }
+  | { action: 'conflict'; error: string }
+type TestResumePlan =
+  | { action: 'resume' }
+  | { action: 'miss'; reason: 'none' }
+  | { action: 'miss'; reason: 'other-lesson'; replaceToken: string }
 
 /** Decide whether an automatic resume-only lookup should resume an open session without ever
     writing or deleting another lesson's unfinished session. */
 export function planTestResume(existing: OpenSessionRef | null, lessonId: string): TestResumePlan {
   if (!existing || !existing.hasQuestion) return { action: 'miss', reason: 'none' }
-  if (existing.lessonId !== lessonId) return { action: 'miss', reason: 'other-lesson' }
+  if (existing.lessonId !== lessonId) return { action: 'miss', reason: 'other-lesson', replaceToken: existing.replaceToken }
   return { action: 'resume' }
 }
 
-/** Decide whether starting a Test should resume the open session, create a fresh one, or reject
-    a stale restart request so an older tab can never discard a newer open session. */
+/** Decide whether starting a Test should resume the open session, create a fresh one, require
+    explicit token-scoped confirmation before replacing another lesson's open session, or reject
+    a stale restart request so an older tab can never discard a newer open session or duplicate an
+    already-ended reset. */
 export function planTestStart(existing: OpenSessionRef | null, req: StartTestRequest): TestStartPlan {
   if (req.restart) {
-    if (!existing) return { action: 'create' }
+    if (!existing) {
+      return {
+        action: 'conflict',
+        error: 'This test has already ended. Select Try again to continue.',
+      }
+    }
     if (req.expectedSessionId && existing.id === req.expectedSessionId && existing.lessonId === req.lessonId) {
       return { action: 'create' }
     }
@@ -255,8 +271,13 @@ export function planTestStart(existing: OpenSessionRef | null, req: StartTestReq
     }
   }
 
-  if (existing && existing.lessonId === req.lessonId && existing.hasQuestion) {
-    return { action: 'resume' }
+  if (existing && existing.hasQuestion) {
+    if (existing.lessonId === req.lessonId) {
+      return { action: 'resume' }
+    }
+    if (!req.replaceToken || req.replaceToken !== existing.replaceToken) {
+      return { action: 'other-lesson', replaceToken: existing.replaceToken }
+    }
   }
   return { action: 'create' }
 }

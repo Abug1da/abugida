@@ -267,13 +267,16 @@ export function LessonPlayer(props: {
 /** Practice mirrors the engine's rule in the browser: a missed question comes back once at the end. */
 function practiceRun(questions: PracticeQuestion[]): QuizStart {
   const queue = questions.map((q) => ({ ...q, retry: false }));
+  const first = queue[0];
+  if (!first) throw new Error("Practice session has no questions.");
   let right = 0;
   let firstTries = 0;
   return {
-    question: queue[0].view,
+    question: first.view,
     remaining: queue.length,
     answer: async (optionIndex): Promise<AnswerResult> => {
-      const q = queue.shift()!;
+      const q = queue.shift();
+      if (!q) throw new Error("Practice session is already finished.");
       const correct = optionIndex === q.answerIndex;
       if (!q.retry) {
         firstTries++;
@@ -281,7 +284,8 @@ function practiceRun(questions: PracticeQuestion[]): QuizStart {
       }
       if (!correct && !q.retry) queue.push({ ...q, retry: true });
       const base = { correct, correctIndex: q.answerIndex };
-      if (queue.length) return { ...base, next: { question: queue[0].view, remaining: queue.length } };
+      const next = queue[0];
+      if (next) return { ...base, next: { question: next.view, remaining: queue.length } };
       return { ...base, done: { score: right / firstTries, passed: true, nextLessonId: null } };
     },
   };

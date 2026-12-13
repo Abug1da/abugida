@@ -22,9 +22,13 @@ export function resolveLessonAccess(
 ): LessonAccessResult {
   const found = content.lessons.find((l) => l.id === lessonId);
   if (!found) return { ok: false, reason: "missing" };
-  const statuses = lessonStatuses(content, completed);
-  const status = statuses[lessonId];
-  if (status && status !== "locked") return { ok: true, content, lesson: found, status };
+  if (found.status === "published") {
+    const statuses = lessonStatuses(content, completed);
+    const status = Object.hasOwn(statuses, lessonId) ? statuses[lessonId] : undefined;
+    if (status === "available" || status === "complete") {
+      return { ok: true, content, lesson: found, status };
+    }
+  }
   if (viewer.isAdmin) return { ok: true, content, lesson: found, status: "preview" };
   return { ok: false, reason: found.status === "published" ? "locked" : "missing" };
 }

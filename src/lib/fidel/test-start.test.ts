@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createSession, type TestSessionState } from "./engine.ts";
 import { seedContent } from "./seed/index.ts";
-import { executeStartTest } from "./test-start.ts";
+import { executeStartTest, resolveLessonAccess } from "./test-start.ts";
 import { romanizationsFor } from "./view.ts";
 
 function buildOpenState(lessonIndex: number): { lessonId: string; state: TestSessionState } {
@@ -176,4 +176,27 @@ test("executeStartTest: replaces old session when destination remains published 
   }
   assert.equal(storedLessonId, l2.id);
   assert.equal(storedSessionId, "sess-new");
+});
+
+test("resolveLessonAccess: ignores Object.prototype keys like constructor for draft lessons", () => {
+  const content = seedContent();
+  content.lessons.push({
+    id: "constructor",
+    position: content.lessons.length,
+    title: "Secret Draft",
+    status: "draft",
+    characterIds: [],
+    introVideoId: null,
+    introVideoUrl: null,
+    introTranscript: null,
+  });
+
+  const learnerAccess = resolveLessonAccess({ isAdmin: false }, "constructor", content, new Set());
+  assert.deepEqual(learnerAccess, { ok: false, reason: "missing" });
+
+  const adminAccess = resolveLessonAccess({ isAdmin: true }, "constructor", content, new Set());
+  assert.equal(adminAccess.ok, true);
+  if (adminAccess.ok) {
+    assert.equal(adminAccess.status, "preview");
+  }
 });

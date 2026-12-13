@@ -42,7 +42,7 @@ export interface FidelAdminTx {
   findLesson(
     lessonId: string,
   ): Promise<{ id: string; module: string; status: LessonStatusValue; updatedAt: Date } | null>;
-  listLessonPositions(): Promise<Array<{ id: string; position: number }>>;
+  listLessonPositions(): Promise<Array<{ id: string; position: number; updatedAt: Date }>>;
   insertLesson(input: {
     id: string;
     position: number;
@@ -67,9 +67,8 @@ export interface FidelAdminTx {
     updatedAt: Date;
   }): Promise<void>;
   updateLessonPositions(
-    updates: Array<{ id: string; position: number }>,
+    updates: Array<{ id: string; position: number; updatedAt: Date }>,
     updatedBy: string,
-    updatedAt: Date,
   ): Promise<void>;
   replaceLessonCharacters(lessonId: string, characterIds: readonly string[]): Promise<void>;
   updateCharacter(input: CharacterUpdatePatch): Promise<boolean>;
@@ -430,12 +429,17 @@ export async function moveLessonOp(
     nextOrder.splice(targetIndex, 0, moved);
 
     const updates = nextOrder
-      .map((item, position) => ({ id: item.id, position, changed: item.position !== position }))
+      .map((item, position) => ({
+        id: item.id,
+        position,
+        updatedAt: nextVersionTimestamp(now, item.updatedAt),
+        changed: item.position !== position,
+      }))
       .filter((item) => item.changed)
-      .map(({ id, position }) => ({ id, position }));
+      .map(({ id, position, updatedAt }) => ({ id, position, updatedAt }));
 
     if (updates.length > 0) {
-      await tx.updateLessonPositions(updates, adminId, now);
+      await tx.updateLessonPositions(updates, adminId);
     }
 
     await assertCourseValid(

@@ -5,6 +5,7 @@ const MEDIA_HOSTNAME = "media.theabugida.org";
 const MAX_MEDIA_URL_LENGTH = 512;
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const RESERVED_SLUGS = new Set(["constructor", "prototype", "tostring", "valueof", "hasownproperty"]);
 const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const AUDIO_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]*\.(?:mp3|m4a|wav|ogg|webm|aac|opus)$/i;
 const VIDEO_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]*\.(?:mp4|webm|mov|m4v)$/i;
@@ -30,6 +31,9 @@ export function normalizeLessonSlug(raw: string): ValidationResult<string> {
       ok: false,
       error: "Lesson slug may only contain lowercase letters, numbers, and single hyphens (e.g. fidel-10).",
     };
+  }
+  if (RESERVED_SLUGS.has(slug)) {
+    return { ok: false, error: `“${slug}” is a reserved slug; choose another.` };
   }
   return { ok: true, value: slug };
 }

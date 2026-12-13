@@ -19,7 +19,7 @@ test("normalizeLessonSlug: accepts lowercase hyphenated slugs and rejects invali
   assert.deepEqual(normalizeLessonSlug("  Fidel-10  "), { ok: true, value: "fidel-10" });
   assert.deepEqual(normalizeLessonSlug("ab"), { ok: true, value: "ab" });
 
-  for (const bad of ["", "a", "fidel_10", "fidel--10", "-fidel", "fidel-", "fidel 10", "../admin", "a".repeat(65)]) {
+  for (const bad of ["", "a", "fidel_10", "fidel--10", "-fidel", "fidel-", "fidel 10", "../admin", "a".repeat(65), "constructor", "prototype"]) {
     const res = normalizeLessonSlug(bad);
     assert.equal(res.ok, false, `expected slug "${bad}" to be rejected`);
   }

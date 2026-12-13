@@ -49,7 +49,11 @@ function createMemoryStore(initial: Content = seedContent()): {
         async listLessonPositions() {
           return [...draft.lessons]
             .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
-            .map((l) => ({ id: l.id, position: l.position }));
+            .map((l) => ({
+              id: l.id,
+              position: l.position,
+              updatedAt: draftUpdatedAt.get(l.id) ?? new Date(INITIAL_UPDATED_AT),
+            }));
         },
         async insertLesson({ id, position, title, updatedAt }) {
           draft.lessons.push({
@@ -80,12 +84,12 @@ function createMemoryStore(initial: Content = seedContent()): {
           found.status = status;
           draftUpdatedAt.set(id, updatedAt);
         },
-        async updateLessonPositions(updates, _updatedBy, updatedAt) {
+        async updateLessonPositions(updates) {
           for (const u of updates) {
             const found = draft.lessons.find((l) => l.id === u.id);
             if (!found) continue;
             found.position = u.position;
-            draftUpdatedAt.set(u.id, updatedAt);
+            draftUpdatedAt.set(u.id, u.updatedAt);
           }
         },
         async replaceLessonCharacters(lessonId, characterIds) {
@@ -405,6 +409,19 @@ test("moveLessonOp: swaps positions, no-ops at edges, and rolls back when reorde
     getState().lessons.slice(0, 2).map((l) => l.id),
     ["fidel-02", "fidel-01"],
   );
+
+  // Moving with an older/equal clock value still advances updatedAt monotonically so stale tokens are never restored
+  const moveStore = createMemoryStore();
+  const baseTime = new Date(INITIAL_UPDATED_AT);
+  const movedBackClock = await moveLessonOp(
+    moveStore.store,
+    "admin-1",
+    { id: "fidel-01", direction: "down", expectedNeighborId: "fidel-02" },
+    baseTime,
+  );
+  assert.deepEqual(movedBackClock, { ok: true, data: { moved: true } });
+  const movedUpdatedAt = moveStore.getUpdatedAt("fidel-01");
+  assert.ok(movedUpdatedAt && movedUpdatedAt.getTime() > baseTime.getTime());
 
   const custom = seedContent();
   const l1 = custom.lessons[0];

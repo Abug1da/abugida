@@ -24,7 +24,7 @@ export function createFidelAdminStore(db: Db = getDb()): FidelAdminStore {
           },
           async listLessonPositions() {
             return tx
-              .select({ id: lesson.id, position: lesson.position })
+              .select({ id: lesson.id, position: lesson.position, updatedAt: lesson.updatedAt })
               .from(lesson)
               .where(eq(lesson.module, "fidel"))
               .orderBy(asc(lesson.position), asc(lesson.id));
@@ -69,11 +69,11 @@ export function createFidelAdminStore(db: Db = getDb()): FidelAdminStore {
               .set({ status, updatedBy, updatedAt })
               .where(and(eq(lesson.id, id), eq(lesson.module, "fidel")));
           },
-          async updateLessonPositions(updates, updatedBy, updatedAt) {
+          async updateLessonPositions(updates, updatedBy) {
             for (const update of updates) {
               await tx
                 .update(lesson)
-                .set({ position: update.position, updatedBy, updatedAt })
+                .set({ position: update.position, updatedBy, updatedAt: update.updatedAt })
                 .where(and(eq(lesson.id, update.id), eq(lesson.module, "fidel")));
             }
           },

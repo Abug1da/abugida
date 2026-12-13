@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
 interface CapturedEmail {
@@ -68,6 +68,13 @@ function pickCorrectOptionIndex(
 
   throw new Error(`Unexpected quiz instruction: "${instruction}"`);
 }
+
+test.afterAll(() => {
+  const file = process.env.EMAIL_CAPTURE_FILE?.trim();
+  if (file) {
+    rmSync(file, { force: true });
+  }
+});
 
 test("sign-up, email verification, login, lesson test, and reload persistence", async ({ page }) => {
   const captureFile = getEmailCaptureFile();

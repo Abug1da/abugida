@@ -1,4 +1,4 @@
-import { appendFile, mkdir } from "node:fs/promises";
+import { appendFile, chmod, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
 /* Sends account email (verification, password reset) through Resend's HTTP API. No SDK: one
@@ -18,8 +18,9 @@ export async function sendEmail(email: Email): Promise<void> {
     if (process.env.RAILWAY_ENVIRONMENT_NAME) {
       throw new Error("EMAIL_CAPTURE_FILE must not be set on Railway");
     }
-    await mkdir(dirname(captureFile), { recursive: true });
-    await appendFile(captureFile, `${JSON.stringify(email)}\n`, "utf8");
+    await mkdir(dirname(captureFile), { recursive: true, mode: 0o700 });
+    await appendFile(captureFile, `${JSON.stringify(email)}\n`, { encoding: "utf8", mode: 0o600 });
+    await chmod(captureFile, 0o600);
     return;
   }
 

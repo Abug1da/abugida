@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
@@ -7,7 +8,8 @@ const host = parsedUrl.hostname;
 const port = parsedUrl.port || (parsedUrl.protocol === "https:" ? "443" : "80");
 
 const emailCaptureFile =
-  process.env.EMAIL_CAPTURE_FILE?.trim() || path.join(process.cwd(), "test-results", "smoke-emails.ndjson");
+  process.env.EMAIL_CAPTURE_FILE?.trim() ||
+  path.join(process.cwd(), "test-results", `smoke-emails-${crypto.randomUUID()}.ndjson`);
 
 // Ensure test workers read the exact same email capture file the app server writes to.
 process.env.EMAIL_CAPTURE_FILE = emailCaptureFile;

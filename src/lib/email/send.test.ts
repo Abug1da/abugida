@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -143,7 +143,12 @@ test("sendEmail: writes NDJSON to EMAIL_CAPTURE_FILE outside Railway without cal
     assert.equal(stdout, "", "must not print email body to stdout when capturing to file");
     const lines = readFileSync(capturePath, "utf8").trim().split("\n");
     assert.equal(lines.length, 1);
-    assert.deepEqual(JSON.parse(lines[0]), sampleEmail);
+    const [line] = lines;
+    assert.ok(line);
+    assert.deepEqual(JSON.parse(line), sampleEmail);
+    if (process.platform !== "win32") {
+      assert.equal(statSync(capturePath).mode & 0o777, 0o600, "capture file must be owner-readable/writable only");
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

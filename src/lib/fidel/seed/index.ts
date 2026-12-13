@@ -30,6 +30,9 @@ export function seedContent(): Content {
     title: l.title,
     status: 'published',
     characterIds: l.families.flatMap((f) => (l.orders ?? FIDEL_ORDERS).map((o) => characterAt(f, o))),
+    introVideoId: null,
+    introVideoUrl: null,
+    introTranscript: null,
   }))
   return { characters, lessons: out }
 }

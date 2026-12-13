@@ -3,15 +3,16 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { cache } from "react";
 import type { Db, Tx } from "@/db";
 import { getDb } from "@/db";
-import { character, characterProgress, contrastGroup, fidelFamily, lesson, lessonCharacter, lessonResult, testSession } from "@/db/schema";
+import { character, characterProgress, contrastGroup, fidelFamily, lesson, lessonCharacter, lessonResult, testSession, user } from "@/db/schema";
 import { getSession } from "@/lib/auth/server";
+import { canonicalYouTubeUrl } from "./admin-validation";
 import { toFidelOrder, type Character, type Content, type Lesson } from "./content";
 import { lessonStatuses, resumeTarget, type LessonStatus, type Progress, type ResumeTarget } from "./engine";
 
 /* Server-side reads for the Fidel course. Content is small (231 characters, a few lessons), so it
    is loaded whole per request and handed to the pure engine. */
 
-export async function loadContent(db: Db = getDb()): Promise<Content> {
+export async function loadContent(db: Db | Tx = getDb()): Promise<Content> {
   const [families, chars, groups, lessons, links] = await Promise.all([
     db.select().from(fidelFamily),
     db.select().from(character),
@@ -39,8 +40,48 @@ export async function loadContent(db: Db = getDb()): Promise<Content> {
     title: l.title,
     status: l.status,
     characterIds: links.filter((x) => x.lessonId === l.id).map((x) => x.characterId),
+    introVideoId: l.introVideoId,
+    introVideoUrl: l.introVideoUrl ?? (l.introVideoId ? canonicalYouTubeUrl(l.introVideoId) : null),
+    introTranscript: l.introTranscript,
   }));
   return { characters, lessons: out };
+}
+
+export interface AdminLessonMeta {
+  updatedAt: string;
+  updatedByEmail: string | null;
+}
+
+interface AdminOverview {
+  families: Array<{ id: string; position: number }>;
+  content: Content;
+  lessonMeta: Record<string, AdminLessonMeta>;
+}
+
+export async function loadAdminOverview(db: Db = getDb()): Promise<AdminOverview> {
+  const [content, families, lessonRows] = await Promise.all([
+    loadContent(db),
+    db.select({ id: fidelFamily.id, position: fidelFamily.position }).from(fidelFamily).orderBy(asc(fidelFamily.position)),
+    db
+      .select({
+        id: lesson.id,
+        updatedAt: lesson.updatedAt,
+        updatedByEmail: user.email,
+      })
+      .from(lesson)
+      .leftJoin(user, eq(lesson.updatedBy, user.id))
+      .where(eq(lesson.module, "fidel")),
+  ]);
+
+  const lessonMeta: Record<string, AdminLessonMeta> = {};
+  for (const row of lessonRows) {
+    lessonMeta[row.id] = {
+      updatedAt: row.updatedAt.toISOString(),
+      updatedByEmail: row.updatedByEmail ?? null,
+    };
+  }
+
+  return { families, content, lessonMeta };
 }
 
 export async function loadProgress(userId: string, db: Db | Tx = getDb()): Promise<Progress> {

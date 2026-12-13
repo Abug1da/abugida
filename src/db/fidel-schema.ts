@@ -50,6 +50,7 @@ export const lesson = pgTable(
     title: text("title").notNull(),
     status: text("status", { enum: ["draft", "published"] }).notNull().default("draft"),
     introVideoId: text("intro_video_id"),
+    introVideoUrl: text("intro_video_url"),
     introTranscript: text("intro_transcript"),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
     updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),

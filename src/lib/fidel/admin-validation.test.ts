@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  extractYouTubeVideoId,
+  MEDIA_ORIGIN,
+  normalizeAudioUrl,
+  normalizeIntroTranscript,
+  normalizeIntroVideo,
+  normalizeLessonSlug,
+  normalizeLessonTitle,
+  normalizeRomanization,
+  orderLessonCharacters,
+  slugifyTitle,
+} from "./admin-validation.ts";
+import { seedContent } from "./seed/index.ts";
+
+test("normalizeLessonSlug: accepts lowercase hyphenated slugs and rejects invalid formats", () => {
+  assert.deepEqual(normalizeLessonSlug("  Fidel-10  "), { ok: true, value: "fidel-10" });
+  assert.deepEqual(normalizeLessonSlug("ab"), { ok: true, value: "ab" });
+
+  for (const bad of ["", "a", "fidel_10", "fidel--10", "-fidel", "fidel-", "fidel 10", "../admin", "a".repeat(65)]) {
+    const res = normalizeLessonSlug(bad);
+    assert.equal(res.ok, false, `expected slug "${bad}" to be rejected`);
+  }
+});
+
+test("slugifyTitle: converts lesson titles into URL-safe slugs", () => {
+  assert.equal(slugifyTitle("Ejectives I"), "ejectives-i");
+  assert.equal(slugifyTitle("Glottal (ጉሮሮ)"), "glottal");
+  assert.equal(slugifyTitle("  The 6th Order!  "), "the-6th-order");
+});
+
+test("normalizeLessonTitle & normalizeRomanization: trim and enforce bounds", () => {
+  assert.deepEqual(normalizeLessonTitle("  Ejectives I  "), { ok: true, value: "Ejectives I" });
+  assert.equal(normalizeLessonTitle("   ").ok, false);
+  assert.equal(normalizeLessonTitle("x".repeat(121)).ok, false);
+
+  assert.deepEqual(normalizeRomanization("  t’e  "), { ok: true, value: "t’e" });
+  assert.equal(normalizeRomanization("  ").ok, false);
+  assert.equal(normalizeRomanization("x".repeat(33)).ok, false);
+});
+
+test("normalizeAudioUrl: accepts blank, media.theabugida.org URLs, and R2 keys; rejects unsafe or foreign URLs", () => {
+  assert.deepEqual(normalizeAudioUrl("   "), { ok: true, value: null });
+  assert.deepEqual(normalizeAudioUrl("https://media.theabugida.org/audio/ha_ydfwnt.mp3"), {
+    ok: true,
+    value: `${MEDIA_ORIGIN}/audio/ha_ydfwnt.mp3`,
+  });
+  assert.deepEqual(normalizeAudioUrl("audio/ha_ydfwnt.mp3"), {
+    ok: true,
+    value: `${MEDIA_ORIGIN}/audio/ha_ydfwnt.mp3`,
+  });
+  assert.deepEqual(normalizeAudioUrl("/audio/ha_ydfwnt.mp3"), {
+    ok: true,
+    value: `${MEDIA_ORIGIN}/audio/ha_ydfwnt.mp3`,
+  });
+
+  for (const bad of [
+    "http://media.theabugida.org/audio/ha.mp3",
+    "https://evil.example.com/audio/ha.mp3",
+    "https://res.cloudinary.com/dc6jadrue/video/upload/v1/ha.mp3",
+    "https://media.theabugida.org/",
+    "https://media.theabugida.org/audio/../secret.mp3",
+    "https://media.theabugida.org/audio/%2e%2e/secret.mp3",
+    "https://media.theabugida.org/audio/ha.mp3?foo=bar",
+    "https://user:pass@media.theabugida.org/audio/ha.mp3",
+    "javascript:alert(1)",
+    "data:audio/mp3;base64,AAAA",
+    "not a valid audio key",
+    "../secret.mp3",
+  ]) {
+    const res = normalizeAudioUrl(bad);
+    assert.equal(res.ok, false, `expected audio URL "${bad}" to be rejected`);
+  }
+});
+
+test("normalizeIntroVideo: parses YouTube URLs/IDs, accepts media.theabugida.org video URLs/keys, rejects others", () => {
+  assert.deepEqual(normalizeIntroVideo(""), {
+    ok: true,
+    value: { introVideoId: null, introVideoUrl: null },
+  });
+
+  const videoId = "dQw4w9WgXcQ";
+  const expectedYt = { introVideoId: videoId, introVideoUrl: `https://www.youtube.com/watch?v=${videoId}` };
+
+  for (const input of [
+    videoId,
+    `https://www.youtube.com/watch?v=${videoId}`,
+    `https://youtube.com/watch?v=${videoId}&t=42s`,
+    `https://m.youtube.com/watch?v=${videoId}`,
+    `https://youtu.be/${videoId}?si=abc`,
+    `https://www.youtube.com/embed/${videoId}`,
+    `https://www.youtube.com/shorts/${videoId}`,
+    `https://www.youtube-nocookie.com/embed/${videoId}`,
+  ]) {
+    assert.equal(extractYouTubeVideoId(input), videoId, `extractYouTubeVideoId(${input})`);
+    assert.deepEqual(normalizeIntroVideo(input), { ok: true, value: expectedYt }, `normalizeIntroVideo(${input})`);
+  }
+
+  assert.deepEqual(normalizeIntroVideo("https://media.theabugida.org/video/fidel-01.mp4"), {
+    ok: true,
+    value: { introVideoId: null, introVideoUrl: "https://media.theabugida.org/video/fidel-01.mp4" },
+  });
+  assert.deepEqual(normalizeIntroVideo("video/fidel-01.mp4"), {
+    ok: true,
+    value: { introVideoId: null, introVideoUrl: "https://media.theabugida.org/video/fidel-01.mp4" },
+  });
+
+  for (const bad of [
+    "http://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "https://www.youtube.com/watch?v=short",
+    "https://vimeo.com/123456789",
+    "https://evil.example.com/video.mp4",
+    "javascript:alert(1)",
+    "just some random words",
+    "https://media.theabugida.org/video/../secret.mp4",
+  ]) {
+    const res = normalizeIntroVideo(bad);
+    assert.equal(res.ok, false, `expected intro video "${bad}" to be rejected`);
+  }
+});
+
+test("normalizeIntroTranscript: trims blank to null and rejects oversized text", () => {
+  assert.deepEqual(normalizeIntroTranscript("   \n  "), { ok: true, value: null });
+  assert.deepEqual(normalizeIntroTranscript("  Welcome to lesson 1.  "), {
+    ok: true,
+    value: "Welcome to lesson 1.",
+  });
+  assert.equal(normalizeIntroTranscript("a".repeat(20_001)).ok, false);
+});
+
+test("orderLessonCharacters: keeps existing character order and appends new characters in gebeta order", () => {
+  const { characters } = seedContent();
+  const ordered = orderLessonCharacters(["ቀ", "ጠ"], ["ጠ", "ሀ", "ቀ", "ሁ"], characters);
+  assert.deepEqual(ordered, ["ቀ", "ጠ", "ሀ", "ሁ"]);
+});

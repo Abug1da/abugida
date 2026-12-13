@@ -23,6 +23,9 @@ export interface Lesson {
   title: string
   status: 'draft' | 'published'
   characterIds: string[]
+  introVideoId: string | null
+  introVideoUrl: string | null
+  introTranscript: string | null
 }
 
 export interface Content {

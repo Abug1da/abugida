@@ -70,7 +70,7 @@ test("schema: lesson_character has composite PK (lesson_id, character_id) and un
   assert.ok(charCol, "lesson_character.character_id must exist");
   const isUnique =
     charCol.isUnique ||
-    cfg.uniqueConstraints.some((u) => u.columns.length === 1 && u.columns[0].name === "character_id");
+    cfg.uniqueConstraints.some((u) => u.columns.length === 1 && u.columns[0]?.name === "character_id");
   assert.ok(isUnique, "lesson_character.character_id must be unique (each character belongs to at most one lesson)");
 });
 

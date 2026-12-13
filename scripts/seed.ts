@@ -8,9 +8,10 @@ import { seedContent, seedContrasts, seedFamilies } from "../src/lib/fidel/seed/
 import { scriptDb } from "./env";
 
 const db = scriptDb();
-const [{ n }] = await db.select({ n: count() }).from(lesson);
-if (n > 0) {
-  console.log(`seed: ${n} lessons already exist, leaving content alone`);
+const [lessonCount] = await db.select({ n: count() }).from(lesson);
+if (!lessonCount) throw new Error("seed: failed to count lessons");
+if (lessonCount.n > 0) {
+  console.log(`seed: ${lessonCount.n} lessons already exist, leaving content alone`);
   process.exit(0);
 }
 
@@ -32,8 +33,9 @@ await db.transaction(async (tx) => {
       })),
     )
     .onConflictDoNothing();
-  const [{ groups }] = await tx.select({ groups: count() }).from(contrastGroup);
-  if (groups === 0) await tx.insert(contrastGroup).values(seedContrasts.map((familyIds) => ({ familyIds })));
+  const [groupCount] = await tx.select({ groups: count() }).from(contrastGroup);
+  if (!groupCount) throw new Error("seed: failed to count contrast groups");
+  if (groupCount.groups === 0) await tx.insert(contrastGroup).values(seedContrasts.map((familyIds) => ({ familyIds })));
   await tx.insert(lesson).values(
     content.lessons.map((l) => ({ id: l.id, module: "fidel", position: l.position, title: l.title, status: l.status })),
   );

@@ -99,9 +99,8 @@ function buildR2Basenames(): Set<string> {
 function targetR2Url(audioUrl: string | null, r2Basenames: Set<string>): string | null {
   if (!audioUrl) return null;
   const match = CLOUDINARY_RE.exec(audioUrl);
-  if (!match) return null;
-  const basename = match[1];
-  if (!r2Basenames.has(basename)) return null;
+  const basename = match?.[1];
+  if (!basename || !r2Basenames.has(basename)) return null;
   return `${R2_PREFIX}${basename}`;
 }
 

@@ -108,17 +108,21 @@ test("buildProfileProgress: preserves a 0% best score when attempted and hides s
 
   const summary = buildProfileProgress(lessons, results);
 
-  assert.equal(summary.lessons[0].id, "a");
-  assert.equal(summary.lessons[0].complete, false);
-  assert.equal(summary.lessons[0].statusLabel, "Not yet");
-  assert.equal(summary.lessons[0].bestScorePercent, 0);
-  assert.equal(formatBestScore(summary.lessons[0].bestScorePercent), "0%");
-  assert.equal(summary.lessons[0].attempts, 1);
+  const [lessonA, lessonB] = summary.lessons;
+  assert.ok(lessonA);
+  assert.ok(lessonB);
 
-  assert.equal(summary.lessons[1].id, "b");
-  assert.equal(summary.lessons[1].bestScorePercent, null);
-  assert.equal(formatBestScore(summary.lessons[1].bestScorePercent), "—");
-  assert.equal(summary.lessons[1].attempts, 0);
+  assert.equal(lessonA.id, "a");
+  assert.equal(lessonA.complete, false);
+  assert.equal(lessonA.statusLabel, "Not yet");
+  assert.equal(lessonA.bestScorePercent, 0);
+  assert.equal(formatBestScore(lessonA.bestScorePercent), "0%");
+  assert.equal(lessonA.attempts, 1);
+
+  assert.equal(lessonB.id, "b");
+  assert.equal(lessonB.bestScorePercent, null);
+  assert.equal(formatBestScore(lessonB.bestScorePercent), "—");
+  assert.equal(lessonB.attempts, 0);
 });
 
 test("buildProfileProgress: handles all lessons complete and empty course cleanly", () => {
@@ -207,6 +211,8 @@ test("loadProfileView: loads lessons and results for a signed-in learner", async
   assert.equal(requestedUserId, "user-1");
   assert.deepEqual(data.viewer, viewer);
   assert.equal(data.progress.completedCount, 1);
-  assert.equal(data.progress.lessons[0].statusLabel, "Complete");
-  assert.equal(data.progress.lessons[0].bestScorePercent, 90);
+  const [firstLesson] = data.progress.lessons;
+  assert.ok(firstLesson);
+  assert.equal(firstLesson.statusLabel, "Complete");
+  assert.equal(firstLesson.bestScorePercent, 90);
 });

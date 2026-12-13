@@ -90,7 +90,7 @@ const SENSITIVE_EXACT_KEYS = new Set([
 
 const RESERVED_KEYS = new Set(["timestamp", "level", "message", "requestId", "route", "duration", "error"]);
 
-const URL_CREDENTIALS_RE = /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,15}:\/\/)([^/\s@:]{1,256}:[^/\s@]{1,256}@)/gi;
+const URL_CREDENTIALS_RE = /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,15}:\/\/)([^/\s@:]+:[^/\s@]+@)/gi;
 const BEARER_OR_BASIC_RE = /\b((?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]+/gi;
 const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\b/g;
 const API_KEY_PREFIX_RE = /\b(?:re|sk|pk)_(?:live_|test_)?[A-Za-z0-9_-]{16,}\b/g;

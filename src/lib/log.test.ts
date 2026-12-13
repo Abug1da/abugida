@@ -221,11 +221,18 @@ test("redactString: never leaks credentials or emails split across the 4000-char
   assert.equal(cleanedUnbroken, "postgres://[REDACTED]...[truncated]");
 });
 
+test("redactString: redacts long (>256 char) URL credentials within the scan bound", () => {
+  const longPassword = "a".repeat(300);
+  const cleaned = redactString(`https://u:${longPassword}@localhost/path`);
+  assert.equal(cleaned, "https://[REDACTED]@localhost/path");
+});
+
 test("redactString: bounds oversized inputs and stays linear-time on pathological strings (ReDoS guard)", () => {
   const startedAt = performance.now();
   const longAlpha = redactString("a".repeat(32_000));
   const longDotted = redactString("a.".repeat(16_000));
   const longColons = redactString("1:".repeat(16_000));
+  const longUrlColons = redactString(`https://${"a:".repeat(2_000)}`);
   const duration = performance.now() - startedAt;
 
   assert.ok(duration < 100, `expected linear-time redaction, took ${duration}ms`);
@@ -233,6 +240,7 @@ test("redactString: bounds oversized inputs and stays linear-time on pathologica
   assert.ok(longAlpha.length <= 4_020);
   assert.ok(longDotted.endsWith("...[truncated]"));
   assert.ok(longColons.endsWith("...[truncated]"));
+  assert.ok(longUrlColons.endsWith("...[truncated]"));
 });
 
 test("createLogger: sanitizes Error instances (preserving digest), circular refs, BigInt, and invalid duration/requestId", () => {

@@ -81,7 +81,7 @@ export default async function Page() {
               <div className="flex min-w-0 flex-col gap-1">
                 <span className="text-sm text-muted-foreground">Lesson {i + 1}</span>
                 <span className="font-semibold">{l.title}</span>
-                <span lang="am" className="truncate font-ethiopic text-lg text-primary">
+                <span lang="am" translate="no" className="truncate font-ethiopic text-lg text-primary">
                   {sample}
                 </span>
               </div>

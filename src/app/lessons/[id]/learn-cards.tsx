@@ -13,7 +13,9 @@ export function LearnCards({ cards }: { cards: Card[] }) {
           <span lang="am" className="font-fidel text-5xl leading-snug">
             {c.fidel}
           </span>
-          <span className="text-muted-foreground">{c.romanization || "—"}</span>
+          <span translate="no" className="text-muted-foreground">
+            {c.romanization || "—"}
+          </span>
           {c.audioUrl && (
             <Button
               variant="ghost"

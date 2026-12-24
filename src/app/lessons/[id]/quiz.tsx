@@ -197,18 +197,20 @@ export function Quiz(props: {
           <p id={`${id}-instruction`} className="font-medium">
             {s.question.instruction}
           </p>
-          <span className="text-sm text-muted-foreground">{s.remaining} left</span>
+          {/* One string, not two pieces: when the browser translates the page, React can only keep a whole one up to date. */}
+          <span className="text-sm text-muted-foreground">{`${s.remaining} left`}</span>
         </div>
         <p
           id={`${id}-prompt`}
           lang={s.question.promptIsFidel ? "am" : undefined}
+          translate="no"
           className={cn("text-center", s.question.promptIsFidel ? "font-fidel text-7xl leading-snug" : "text-4xl font-semibold")}
         >
           {s.question.prompt}
         </p>
       </div>
       {/* Letters and sounds have different sizes. New buttons when that changes, or the text would visibly grow or shrink. */}
-      <div key={String(s.question.optionsAreFidel)} className="grid grid-cols-2 gap-3">
+      <div key={String(s.question.optionsAreFidel)} translate="no" className="grid grid-cols-2 gap-3">
         {s.question.options.map((label, i) => {
           const isRight = s.result && i === s.result.correctIndex;
           const isWrongPick = s.result && i === s.picked && !s.result.correct;

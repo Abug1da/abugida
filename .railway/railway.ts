@@ -24,6 +24,8 @@ export default defineRailway(() => {
       BETTER_AUTH_SECRET: preserve(),
       BETTER_AUTH_URL: preserve(),
       RESEND_API_KEY: preserve(), // send-only key for mail.theabugida.org
+      TURNSTILE_SITE_KEY: preserve(),
+      TURNSTILE_SECRET_KEY: preserve(),
     },
   });
 

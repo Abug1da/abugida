@@ -10,11 +10,17 @@ export function LearnCards({ cards }: { cards: Card[] }) {
   const lastPress = useRef(0);
   const [failedPress, setFailedPress] = useState<number | null>(null);
 
-  const listen = (audioUrl: string) => {
+  const listen = (button: HTMLElement, audioUrl: string) => {
     const press = ++lastPress.current;
     // Only the latest press counts: an earlier letter's sound may still be loading, and can fail late.
     const finish = (failed: number | null) => {
-      if (lastPress.current === press) setFailedPress(failed);
+      if (lastPress.current !== press) return;
+      setFailedPress(failed);
+      if (failed === null) return;
+      // Near the bottom of the screen the message would cover the button to press again. Its scroll
+      // margin leaves room for the message. Don't pull the page back if they've scrolled on.
+      const { top } = button.getBoundingClientRect();
+      if (top > 0 && top < window.innerHeight) button.scrollIntoView({ block: "nearest" });
     };
     new Audio(audioUrl).play().then(
       () => finish(null),
@@ -37,8 +43,9 @@ export function LearnCards({ cards }: { cards: Card[] }) {
               <Button
                 variant="ghost"
                 size="sm"
+                className="scroll-mb-24"
                 aria-label={`Listen to ${c.fidel}`}
-                onClick={() => listen(c.audioUrl!)}
+                onClick={(event) => listen(event.currentTarget, c.audioUrl!)}
               >
                 <Volume2 /> Listen
               </Button>

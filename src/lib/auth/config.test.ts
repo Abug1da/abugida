@@ -79,7 +79,7 @@ test("createAuth: sign-up takes no name, picture or overlong address, and profil
   assert.equal((await post("/update-user", { name: "x" })).status, 404);
 });
 
-test("createAuth: with Turnstile keys, sign-up, login and reset requests without a token are refused", async (t) => {
+test("createAuth: with Turnstile keys, requests without a token are refused and a group can share an IP", async (t) => {
   assert.ok(!(auth.options.plugins ?? []).some((p) => p.id === "captcha"), "no keys, no check");
 
   const keys = { TURNSTILE_SITE_KEY: "site", TURNSTILE_SECRET_KEY: "secret" };
@@ -93,4 +93,8 @@ test("createAuth: with Turnstile keys, sign-up, login and reset requests without
     assert.equal(res.status, 400, path);
     assert.equal(((await res.json()) as { code?: string }).code, "MISSING_RESPONSE", path);
   }
+  const customRules = guarded.options.rateLimit?.customRules ?? {};
+  assert.deepEqual(customRules["/sign-in/email"], { window: 60, max: 40 });
+  assert.deepEqual(customRules["/sign-up/email"], { window: 15 * 60, max: 40 });
+  assert.deepEqual(customRules["/request-password-reset"], { window: 15 * 60, max: 3 });
 });

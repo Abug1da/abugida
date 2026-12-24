@@ -61,7 +61,11 @@ export function LessonPlayer(props: {
   const [testMode, setTestMode] = useState<TestMode>(
     resumeOpenTest ? { kind: "resume" } : { kind: "ready" },
   );
-  const [run, setRun] = useState(0); // remounts a quiz to start it again
+  const [run, setRun] = useState(0); // remounts the Test to start it again
+  const [practiceRun, setPracticeRun] = useState(0); // the same for Practice
+  // From opening Practice until its result: it stays mounted on the other steps, so a learner who looks
+  // a letter up in Learn comes back to the same question.
+  const [practiceUnfinished, setPracticeUnfinished] = useState(false);
   const [resumedMidTest, setResumedMidTest] = useState(false);
   const activeSessionId = useRef<string | null>(null);
   const pendingRestartSessionId = useRef<string | null>(null);
@@ -119,6 +123,7 @@ export function LessonPlayer(props: {
       setTestMode({ kind: "resume" });
       setRun((r) => r + 1);
     }
+    if (next === "practice") setPracticeUnfinished(true);
     setStep(next);
   };
 
@@ -280,18 +285,24 @@ export function LessonPlayer(props: {
         <p className="text-muted-foreground">This draft can&apos;t make practice questions yet: it needs more characters, or more distinct sounds.</p>
       )}
 
-      {step === "practice" && props.practice.length > 0 && (
-        <Quiz
-          key={`practice-${run}`}
-          start={() => Promise.resolve(practiceRun(props.practice))}
-          finishedLabel="Practice again"
-          onRestart={() => setRun((r) => r + 1)}
-          extra={() => (
-            <Button variant="outline" onClick={() => beginTest()}>
-              Take the test
-            </Button>
-          )}
-        />
+      {(step === "practice" || practiceUnfinished) && props.practice.length > 0 && (
+        <div hidden={step !== "practice"}>
+          <Quiz
+            key={`practice-${practiceRun}`}
+            start={() => Promise.resolve(makePracticeRun(props.practice))}
+            finishedLabel="Practice again"
+            onFinished={() => setPracticeUnfinished(false)}
+            onRestart={() => {
+              setPracticeUnfinished(true);
+              setPracticeRun((r) => r + 1);
+            }}
+            extra={() => (
+              <Button variant="outline" onClick={() => beginTest()}>
+                Take the test
+              </Button>
+            )}
+          />
+        </div>
       )}
 
       {step === "test" &&
@@ -365,7 +376,7 @@ export function LessonPlayer(props: {
 }
 
 /** Practice mirrors the engine's rule in the browser: a missed question comes back once at the end. */
-function practiceRun(questions: PracticeQuestion[]): QuizStart {
+function makePracticeRun(questions: PracticeQuestion[]): QuizStart {
   const queue = questions.map((q) => ({ ...q, retry: false }));
   const first = queue[0];
   if (!first) throw new Error("Practice session has no questions.");

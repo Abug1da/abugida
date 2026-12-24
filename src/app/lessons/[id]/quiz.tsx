@@ -40,6 +40,7 @@ function errorState(error: unknown): State {
  * after the first one, so the second could press a button the learner hasn't seen yet.
  */
 function ignoreSecondClick(first: MouseEvent) {
+  if (first.detail === 0) return; // a key press: it also makes a click, but one with no click count
   const button = first.currentTarget.getBoundingClientRect(); // where it was before the page changed
   const drift = 8;
   window.addEventListener(
@@ -50,7 +51,6 @@ function ignoreSecondClick(first: MouseEvent) {
         next.clientX < button.right + drift &&
         next.clientY > button.top - drift &&
         next.clientY < button.bottom + drift;
-      // A key press also makes a click, but one with no click count.
       if (next.detail > 0 && onButton && next.timeStamp - first.timeStamp < 500) {
         next.preventDefault();
         next.stopPropagation();

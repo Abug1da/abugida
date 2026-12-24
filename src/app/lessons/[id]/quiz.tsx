@@ -68,6 +68,7 @@ export function Quiz(props: {
   intro?: ReactNode;
   extra?: (done: QuizDone) => ReactNode;
   finishedLabel: string;
+  onFinished?: () => void;
   onRestart: () => void;
   onRetry?: () => void;
 }) {
@@ -167,8 +168,10 @@ export function Quiz(props: {
     // The button that was pressed goes away, and focus would go with it. Move it to what comes next, so
     // the keyboard carries on from there and screen readers read it out.
     flushSync(() => {
-      if (r.done) setState({ kind: "done", ...r.done, graded: !!s.run.graded });
-      else if (r.next) setState({ kind: "asking", run: s.run, question: r.next.question, remaining: r.next.remaining });
+      if (r.done) {
+        setState({ kind: "done", ...r.done, graded: !!s.run.graded });
+        props.onFinished?.();
+      } else if (r.next) setState({ kind: "asking", run: s.run, question: r.next.question, remaining: r.next.remaining });
     });
     // A keyboard press has no click count. Only then may the page scroll to show the question.
     focusRef.current?.focus({ preventScroll: event.detail > 0 });

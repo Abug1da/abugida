@@ -414,6 +414,7 @@ function makePracticeRun(questions: PracticeQuestion[]): QuizRun {
 }
 
 function makeTestRun(started: StartedTest, unanswered: RefObject<string | null>, onDone: (passed: boolean) => void): QuizRun {
+  if (unanswered.current !== started.sessionId) unanswered.current = null; // that Test is history now
   let step = started.step;
   return {
     question: started.question,

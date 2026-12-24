@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -111,7 +111,7 @@ export function Quiz(props: {
       setState({ kind: "error", ...describeQuizError(e) });
     }
   };
-  const advance = () => {
+  const advance = (event: MouseEvent) => {
     const r = s.result!;
     answering.current = false;
     // The button that was pressed goes away, and focus would go with it. Move it to what comes next, so
@@ -120,7 +120,8 @@ export function Quiz(props: {
       if (r.done) setState({ kind: "done", ...r.done, graded: !!s.run.graded });
       else if (r.next) setState({ kind: "asking", run: s.run, question: r.next.question, remaining: r.next.remaining });
     });
-    focusRef.current?.focus({ preventScroll: true });
+    // A keyboard press has no click count. Only then may the page scroll to show the question.
+    focusRef.current?.focus({ preventScroll: event.detail > 0 });
   };
 
   return (

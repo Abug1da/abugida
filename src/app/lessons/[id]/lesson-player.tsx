@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PASS_SCORE_PERCENT } from "@/lib/fidel/engine";
 import { LearnerError } from "@/lib/fidel/quiz-error";
@@ -19,7 +19,7 @@ import type { AnswerResult, QuestionView } from "@/lib/fidel/view";
 import { answerTest, resumeTest, startTest } from "./actions";
 import { IntroStep } from "./intro-step";
 import { LearnCards, type Card } from "./learn-cards";
-import { Quiz, type QuizStart } from "./quiz";
+import { Quiz, type QuizRun, type QuizStart } from "./quiz";
 
 export type PracticeQuestion = { view: QuestionView; answerIndex: number };
 type StartedTest = {
@@ -69,6 +69,9 @@ export function LessonPlayer(props: {
   const [resumedMidTest, setResumedMidTest] = useState(false);
   const activeSessionId = useRef<string | null>(null);
   const pendingRestartSessionId = useRef<string | null>(null);
+  // The Test whose last answer was sent but never got a reply. If that answer ended the Test, the server
+  // has its result and the learner hasn't seen it.
+  const unansweredSessionId = useRef<string | null>(null);
   const activeRun = useRef(0);
 
   // A finished test changes this lesson's status, but the pages the browser kept (the lesson list, home)
@@ -168,8 +171,16 @@ export function LessonPlayer(props: {
   const runTest = async (): Promise<QuizStart> => {
     const token = ++activeRun.current;
     if (testMode.kind === "resume") {
-      const resumed = await resumeTest(props.lessonId);
+      const resumed = await resumeTest(props.lessonId, unansweredSessionId.current ?? undefined);
       if (!resumed.ok) {
+        if (resumed.reason === "finished") {
+          onTestDone(resumed.done.passed);
+          if (activeRun.current === token) {
+            activeSessionId.current = null;
+            unansweredSessionId.current = null;
+          }
+          return { done: resumed.done };
+        }
         if (resumed.reason === "error") {
           if (activeRun.current === token) activeSessionId.current = null;
           throw new LearnerError(resumed.error, resumed.signedOut);
@@ -189,7 +200,7 @@ export function LessonPlayer(props: {
         activeSessionId.current = resumed.sessionId;
         setResumedMidTest(resumed.step > 0);
       }
-      return makeTestRun(resumed, (passed) => {
+      return makeTestRun(resumed, unansweredSessionId, (passed) => {
         onTestDone(passed);
         if (activeRun.current === token) {
           activeSessionId.current = null;
@@ -228,7 +239,7 @@ export function LessonPlayer(props: {
       activeSessionId.current = started.sessionId;
       setResumedMidTest(started.resumed && started.step > 0);
     }
-    return makeTestRun(started, (passed) => {
+    return makeTestRun(started, unansweredSessionId, (passed) => {
       onTestDone(passed);
       if (activeRun.current === token) {
         activeSessionId.current = null;
@@ -376,7 +387,7 @@ export function LessonPlayer(props: {
 }
 
 /** Practice mirrors the engine's rule in the browser: a missed question comes back once at the end. */
-function makePracticeRun(questions: PracticeQuestion[]): QuizStart {
+function makePracticeRun(questions: PracticeQuestion[]): QuizRun {
   const queue = questions.map((q) => ({ ...q, retry: false }));
   const first = queue[0];
   if (!first) throw new Error("Practice session has no questions.");
@@ -402,15 +413,17 @@ function makePracticeRun(questions: PracticeQuestion[]): QuizStart {
   };
 }
 
-function makeTestRun(started: StartedTest, onDone: (passed: boolean) => void): QuizStart {
+function makeTestRun(started: StartedTest, unanswered: RefObject<string | null>, onDone: (passed: boolean) => void): QuizRun {
   let step = started.step;
   return {
     question: started.question,
     remaining: started.remaining,
     graded: true,
     answer: async (optionIndex) => {
+      unanswered.current = started.sessionId;
       const result = await answerTest(started.sessionId, step, optionIndex);
       if ("error" in result) throw new LearnerError(result.error, result.signedOut);
+      unanswered.current = null;
       step++;
       if (result.done) onDone(result.done.passed);
       return result;

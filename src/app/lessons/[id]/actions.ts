@@ -1,7 +1,7 @@
 "use server";
 
 import { createHash } from "node:crypto";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { getDb } from "@/db";
@@ -10,13 +10,14 @@ import { lessonAccess, getViewer, loadCompleted, loadContent, loadContentFrom, l
 import { nextPublishedLessonId } from "@/lib/fidel/content";
 import { finishSession, planTestResume, submit, type TestSessionState } from "@/lib/fidel/engine";
 import { executeStartTest, type StartTestOutcome } from "@/lib/fidel/test-start";
-import { toView, type AnswerResult, type QuestionView } from "@/lib/fidel/view";
+import { toView, type AnswerResult, type QuestionView, type TestDone } from "@/lib/fidel/view";
 import { elapsedMs, log } from "@/lib/log";
 import { getRequestId } from "@/lib/request-context";
 
 type Resume =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number }
   | { ok: false; reason: "none" }
+  | { ok: false; reason: "finished"; done: TestDone }
   | { ok: false; reason: "other-lesson"; replaceToken: string }
   | { ok: false; reason: "error"; error: string; signedOut?: boolean };
 
@@ -44,7 +45,7 @@ async function withActionErrorLogging<T>(route: string, run: () => Promise<T>): 
   }
 }
 
-async function resumeTestImpl(lessonId: string): Promise<Resume> {
+async function resumeTestImpl(lessonId: string, answeredSessionId?: string): Promise<Resume> {
   const viewer = await getViewer();
   if (!viewer) return { ok: false, reason: "error", ...SIGNED_OUT };
   const access = await lessonAccess(viewer, lessonId);
@@ -72,6 +73,25 @@ async function resumeTestImpl(lessonId: string): Promise<Resume> {
       lessonId,
     );
     if (plan.action === "miss") {
+      if (typeof answeredSessionId === "string") {
+        const [ended] = await tx
+          .select({ state: testSession.state })
+          .from(testSession)
+          .where(
+            and(
+              eq(testSession.id, answeredSessionId),
+              eq(testSession.userId, viewer.id),
+              eq(testSession.lessonId, lessonId),
+              isNotNull(testSession.finishedAt),
+            ),
+          );
+        if (ended) {
+          const { score, passed } = finishSession(ended.state.session, {});
+          const unlocked = (await loadCompleted(viewer.id, tx)).has(lessonId);
+          const nextLessonId = unlocked ? nextPublishedLessonId(access.content, lessonId) : null;
+          return { ok: false as const, reason: "finished" as const, done: { score, passed, nextLessonId } };
+        }
+      }
       if (plan.reason === "other-lesson") {
         return { ok: false as const, reason: "other-lesson" as const, replaceToken: plan.replaceToken };
       }
@@ -157,7 +177,7 @@ async function answerTestImpl(sessionId: string, step: number, optionIndex: numb
       .from(testSession)
       .where(and(eq(testSession.id, sessionId), eq(testSession.userId, viewer.id), isNull(testSession.finishedAt)))
       .for("update");
-    if (!row) return { error: "This test has ended. Start it again from the lesson." };
+    if (!row) return { error: "This test has already ended. Select Try again to continue." };
     const state = row.state;
     const question = state.session.queue[0];
     if (step !== state.step || !question) return { error: "That answer was already recorded." };
@@ -222,9 +242,10 @@ async function answerTestImpl(sessionId: string, step: number, optionIndex: numb
 }
 
 /** Read-only resume for automatic mount/restore paths: returns the open Test only when it
-    belongs to `lessonId`, and never creates or deletes any session. */
-export async function resumeTest(lessonId: string): Promise<Resume> {
-  return withActionErrorLogging("action:resumeTest", () => resumeTestImpl(lessonId));
+    belongs to `lessonId`, and never creates or deletes any session. `answeredSessionId` is a Test
+    whose last reply never reached the page: if that answer ended it, this returns its result. */
+export async function resumeTest(lessonId: string, answeredSessionId?: string): Promise<Resume> {
+  return withActionErrorLogging("action:resumeTest", () => resumeTestImpl(lessonId, answeredSessionId));
 }
 
 export async function startTest(

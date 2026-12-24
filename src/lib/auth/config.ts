@@ -26,6 +26,9 @@ export const AUTH_RATE_LIMIT_RULES = {
   "/sign-up/email": { window: 15 * 60, max: 5 },
 } as const;
 
+// The longest address email can be delivered to (RFC 5321).
+const MAX_EMAIL_LENGTH = 254;
+
 export function createAuth(db: PostgresJsDatabase<typeof schema>) {
   const loginBackoffStore = createPostgresLoginBackoffStore(db);
   const emailSendStore: EmailSendStore = {
@@ -117,6 +120,8 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       storage: "database",
       customRules: AUTH_RATE_LIMIT_RULES,
     },
+    // It only edits the name and picture, which accounts don't have.
+    disabledPaths: ["/update-user"],
     // Railway's edge overwrites X-Real-IP with the client IP (from CF-Connecting-IP when Cloudflare
     // proxies in front). Re-check after the first deploy that it isn't a proxy address.
     advanced: { ipAddress: { ipAddressHeaders: ["x-real-ip"] } },
@@ -126,6 +131,16 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         // require it, so an unattended signed-in browser can't delete the account.
         if (ctx.path === "/delete-user" && !(typeof ctx.body?.password === "string" && ctx.body.password)) {
           throw new APIError("BAD_REQUEST", { message: "Enter your password to delete your account." });
+        }
+        // Accounts have no name or picture, so sign-up takes neither. Refused here rather than blanked
+        // on save, so the reply stays the same whether or not the address already has an account.
+        if (
+          ctx.path === "/sign-up/email" &&
+          (ctx.body?.name ||
+            ctx.body?.image ||
+            (typeof ctx.body?.email === "string" && ctx.body.email.length > MAX_EMAIL_LENGTH))
+        ) {
+          throw new APIError("BAD_REQUEST", { message: "Sign up with just an email address and a password." });
         }
         // Server-side 13+ / Terms check so direct POST /api/auth/sign-up/email cannot bypass the form checkbox.
         assertSignUpTermsAccepted(ctx.path, ctx.body);

@@ -24,6 +24,21 @@ export function getSiteUrl(
   return DEFAULT_SITE_URL;
 }
 
+/** Fits Resend's free plan (100 emails a day, 3,000 a month): 31 days at 90 is 2,790. */
+export const DEFAULT_EMAIL_DAILY_CAP = 90;
+
+/**
+ * Most account emails sent across all recipients in any 24 hours, from
+ * `EMAIL_DAILY_CAP`. Anything but a whole number falls back to the default, so
+ * a typo can't remove the cap.
+ */
+export function getEmailDailyCap(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number {
+  const raw = env.EMAIL_DAILY_CAP?.trim() ?? "";
+  return /^\d+$/.test(raw) ? Number(raw) : DEFAULT_EMAIL_DAILY_CAP;
+}
+
 /**
  * Returns true only in a live production deployment.
  *

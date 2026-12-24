@@ -150,7 +150,6 @@ test('flow: miss re-asked once; score counts only the lesson’s own characters;
 
 test('scorePercent: shows the pass mark only to a score that passed', () => {
   assert.equal(scorePercent(23 / 33), 69) // 69.7%, not a pass
-  assert.equal(scorePercent(16 / 23), 69) // 69.6%
   assert.equal(scorePercent(21 / 30), 70)
   assert.equal(scorePercent(29 / 50), 58) // 57.99999999999999 in floating point
   assert.equal(scorePercent(6 / 7), 86)

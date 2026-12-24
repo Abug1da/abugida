@@ -1,13 +1,14 @@
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
+import { captcha } from "better-auth/plugins/captcha";
 import { eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../../db/schema.ts";
 import { type Email, sendEmail } from "../email/send.ts";
 import { existingAccount, resetPassword, verifyEmail } from "../email/templates.ts";
-import { getEmailDailyCap } from "../env.ts";
+import { getEmailDailyCap, getTurnstileKeys } from "../env.ts";
 import { elapsedMs, log } from "../log.ts";
 import { extractRequestId } from "../request-id.ts";
 import { assertSignUpTermsAccepted, stampTermsAcceptedAt, TERMS_ACCEPTED_AT_FIELD } from "./consent.ts";
@@ -31,6 +32,7 @@ const MAX_EMAIL_LENGTH = 254;
 
 export function createAuth(db: PostgresJsDatabase<typeof schema>) {
   const loginBackoffStore = createPostgresLoginBackoffStore(db);
+  const turnstile = getTurnstileKeys();
   const emailSendStore: EmailSendStore = {
     async recordIfUnderCap(emailHash, kind, caps) {
       // Count and record under one lock shared by every inbox, so a burst of parallel requests
@@ -152,6 +154,10 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         ) {
           throw new APIError("BAD_REQUEST", { message: "Sign up with just an email address and a password." });
         }
+        // Only the signed-in banner asks for this, so a script can't use it without an account.
+        if (ctx.path === "/send-verification-email" && !(await getSessionFromCtx(ctx))) {
+          throw new APIError("UNAUTHORIZED", { message: "Log in to get a new confirmation link." });
+        }
         // Server-side 13+ / Terms check so direct POST /api/auth/sign-up/email cannot bypass the form checkbox.
         assertSignUpTermsAccepted(ctx.path, ctx.body);
       }),
@@ -163,7 +169,21 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         },
       },
     },
-    plugins: [passwordPolicyPlugin(), loginBackoffPlugin(loginBackoffStore), nextCookies()],
+    plugins: [
+      // Runs after the rate limit and before anything looks up an account.
+      ...(turnstile
+        ? [
+            captcha({
+              provider: "cloudflare-turnstile",
+              secretKey: turnstile.secretKey,
+              endpoints: ["/sign-up/email", "/sign-in/email", "/request-password-reset"],
+            }),
+          ]
+        : []),
+      passwordPolicyPlugin(),
+      loginBackoffPlugin(loginBackoffStore),
+      nextCookies(),
+    ],
   });
 }
 

@@ -6,6 +6,7 @@ import { createAuth } from "./config.ts";
 
 // Importing and calling createAuth under Node (outside Next.js) also proves no `server-only`
 // dependency leaks into the Better Auth CLI path (`better-auth.config.ts`).
+delete process.env.TURNSTILE_SECRET_KEY; // `bun run` passes on a developer's .env.local
 const auth = createAuth(drizzle.mock({ schema }));
 
 test("createAuth: role is an immutable additionalField defaulting to learner, without Better Auth's admin plugin", () => {
@@ -50,8 +51,8 @@ test("createAuth: preserves sign-up enumeration, session revocation, self-serve 
   assert.deepEqual(auth.options.advanced?.ipAddress?.ipAddressHeaders, ["x-real-ip"]);
 });
 
-function post(path: string, body: Record<string, unknown>) {
-  return auth.handler(
+function post(path: string, body: Record<string, unknown>, target = auth) {
+  return target.handler(
     new Request(`http://localhost:3000/api/auth${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -76,4 +77,20 @@ test("createAuth: sign-up takes no name, picture or overlong address, and profil
   assert.equal((await signUpError({ email: `${"a".repeat(242)}@example.com` })).code, "PASSWORD_TOO_SHORT");
 
   assert.equal((await post("/update-user", { name: "x" })).status, 404);
+});
+
+test("createAuth: with Turnstile keys, sign-up, login and reset requests without a token are refused", async (t) => {
+  assert.ok(!(auth.options.plugins ?? []).some((p) => p.id === "captcha"), "no keys, no check");
+
+  const keys = { TURNSTILE_SITE_KEY: "site", TURNSTILE_SECRET_KEY: "secret" };
+  Object.assign(process.env, keys);
+  t.after(() => {
+    for (const name of Object.keys(keys)) delete process.env[name];
+  });
+  const guarded = createAuth(drizzle.mock({ schema }));
+  for (const path of ["/sign-up/email", "/sign-in/email", "/request-password-reset"]) {
+    const res = await post(path, { email: "learner@example.com", password: "a long enough password" }, guarded);
+    assert.equal(res.status, 400, path);
+    assert.equal(((await res.json()) as { code?: string }).code, "MISSING_RESPONSE", path);
+  }
 });

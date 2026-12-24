@@ -40,6 +40,19 @@ export function getEmailDailyCap(
 }
 
 /**
+ * Cloudflare Turnstile keys for the sign-up, login and forgot-password forms, from
+ * `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`. Both or neither: with only one set the forms and
+ * the server would disagree and nobody could log in, so the check stays off.
+ */
+export function getTurnstileKeys(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): { siteKey: string; secretKey: string } | undefined {
+  const siteKey = env.TURNSTILE_SITE_KEY?.trim();
+  const secretKey = env.TURNSTILE_SECRET_KEY?.trim();
+  return siteKey && secretKey ? { siteKey, secretKey } : undefined;
+}
+
+/**
  * Returns true only in a live production deployment.
  *
  * Explicit platform markers (`RAILWAY_ENVIRONMENT_NAME`, `VERCEL_ENV`) take

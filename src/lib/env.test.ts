@@ -5,6 +5,7 @@ import {
   DEFAULT_SITE_URL,
   getEmailDailyCap,
   getSiteUrl,
+  getTurnstileKeys,
   isProductionEnvironment,
 } from "./env.ts";
 
@@ -33,6 +34,15 @@ test("getEmailDailyCap: reads a whole number and keeps a cap when the value is m
   for (const EMAIL_DAILY_CAP of [undefined, "", "-1", "1.5", "1e9", "Infinity", "unlimited"]) {
     assert.equal(getEmailDailyCap({ EMAIL_DAILY_CAP }), DEFAULT_EMAIL_DAILY_CAP);
   }
+});
+
+test("getTurnstileKeys: needs both keys, so half a setup leaves the check off instead of blocking logins", () => {
+  assert.deepEqual(getTurnstileKeys({ TURNSTILE_SITE_KEY: " site ", TURNSTILE_SECRET_KEY: "secret" }), {
+    siteKey: "site",
+    secretKey: "secret",
+  });
+  assert.equal(getTurnstileKeys({ TURNSTILE_SITE_KEY: "site" }), undefined);
+  assert.equal(getTurnstileKeys({ TURNSTILE_SITE_KEY: " ", TURNSTILE_SECRET_KEY: "secret" }), undefined);
 });
 
 test("isProductionEnvironment: recognizes Railway production and rejects non-production Railway envs", () => {

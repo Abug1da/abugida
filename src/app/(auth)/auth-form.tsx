@@ -10,9 +10,10 @@ import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-rules";
 import { useHydrated } from "@/lib/use-hydrated";
+import { authErrorMessage, useTurnstile } from "./turnstile";
 
 // Goes through /api/auth (not a server action) so Better Auth's rate limiting applies.
-export function AuthForm({ mode }: { mode: "login" | "signup" }) {
+export function AuthForm({ mode, turnstileSiteKey }: { mode: "login" | "signup"; turnstileSiteKey?: string }) {
   const signup = mode === "signup";
   const router = useRouter();
   const [submittedEmail, setSubmittedEmail] = useState<string>();
@@ -20,6 +21,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [pending, startTransition] = useTransition();
   const hydrated = useHydrated();
   const doneRef = useRef<HTMLParagraphElement>(null);
+  const turnstile = useTurnstile(turnstileSiteKey);
 
   // The form unmounts once submitted on sign-up; move focus to the confirmation so it isn't lost.
   useEffect(() => {
@@ -45,15 +47,17 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               email,
               password,
               callbackURL: "/email-confirmed",
-              fetchOptions: { body: { acceptTerms } },
+              fetchOptions: { body: { acceptTerms }, ...turnstile.fetchOptions },
             })
-          : await authClient.signIn.email({ email, password });
+          : await authClient.signIn.email({ email, password, fetchOptions: turnstile.fetchOptions });
         if (error) {
-          setError(error.message ?? "Something went wrong. Try again.");
+          setError(authErrorMessage(error));
+          turnstile.reset();
           return;
         }
       } catch {
         setError("Couldn't reach the server. Check your connection and try again.");
+        turnstile.reset();
         return;
       }
       if (signup) {
@@ -165,7 +169,8 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               {error}
             </p>
           )}
-          <Button type="submit" disabled={pending || !hydrated} className="h-11 text-base">
+          {turnstile.widget}
+          <Button type="submit" disabled={pending || !hydrated || !turnstile.ready} className="h-11 text-base">
             {pending ? "One moment…" : signup ? "Sign up" : "Log in"}
           </Button>
           <p className="text-center text-sm text-muted-foreground">

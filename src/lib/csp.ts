@@ -28,7 +28,9 @@ export function buildContentSecurityPolicy(
     "font-src 'self'",
     "media-src 'self' https://media.theabugida.org",
     "connect-src 'self'",
-    "frame-src 'none'",
+    // Turnstile's widget runs in a frame. Its script needs no entry: our own code adds it, which
+    // 'strict-dynamic' allows.
+    "frame-src https://challenges.cloudflare.com",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

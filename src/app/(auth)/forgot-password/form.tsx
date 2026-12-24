@@ -8,13 +8,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
 import { useHydrated } from "@/lib/use-hydrated";
+import { authErrorMessage, useTurnstile } from "../turnstile";
 
-export function ForgotPasswordForm() {
+export function ForgotPasswordForm({ turnstileSiteKey }: { turnstileSiteKey?: string }) {
   const [sentTo, setSentTo] = useState<string>();
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
   const hydrated = useHydrated();
   const sentRef = useRef<HTMLParagraphElement>(null);
+  const turnstile = useTurnstile(turnstileSiteKey);
   // The form unmounts once sent; move focus to the confirmation so it isn't lost.
   useEffect(() => {
     if (sentTo) sentRef.current?.focus();
@@ -27,14 +29,20 @@ export function ForgotPasswordForm() {
       setError(undefined);
       try {
         // The answer is the same whether or not the address has an account.
-        const { error } = await authClient.requestPasswordReset({ email, redirectTo: "/reset-password" });
+        const { error } = await authClient.requestPasswordReset({
+          email,
+          redirectTo: "/reset-password",
+          fetchOptions: turnstile.fetchOptions,
+        });
         if (error) {
-          setError(error.message ?? "Something went wrong. Try again.");
+          setError(authErrorMessage(error));
+          turnstile.reset();
           return;
         }
         setSentTo(email);
       } catch {
         setError("Couldn't reach the server. Check your connection and try again.");
+        turnstile.reset();
       }
     });
   }
@@ -80,7 +88,8 @@ export function ForgotPasswordForm() {
                 {error}
               </p>
             )}
-            <Button type="submit" disabled={pending || !hydrated} className="h-11 text-base">
+            {turnstile.widget}
+            <Button type="submit" disabled={pending || !hydrated || !turnstile.ready} className="h-11 text-base">
               {pending ? "One moment…" : "Send reset link"}
             </Button>
             <Link

@@ -35,7 +35,7 @@ test("buildContentSecurityPolicy: production policy uses nonce + strict-dynamic 
   assert.equal(directives.get("font-src"), "'self'");
   assert.equal(directives.get("media-src"), "'self' https://media.theabugida.org");
   assert.equal(directives.get("connect-src"), "'self'");
-  assert.equal(directives.get("frame-src"), "'none'");
+  assert.equal(directives.get("frame-src"), "https://challenges.cloudflare.com");
   assert.equal(directives.get("object-src"), "'none'");
   assert.equal(directives.get("base-uri"), "'self'");
   assert.equal(directives.get("form-action"), "'self'");

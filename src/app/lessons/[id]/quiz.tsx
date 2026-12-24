@@ -1,9 +1,11 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PASS_SCORE_PERCENT } from "@/lib/fidel/engine";
+import { describeQuizError } from "@/lib/fidel/quiz-error";
 import type { AnswerResult, QuestionView } from "@/lib/fidel/view";
 
 export type QuizStart = {
@@ -15,7 +17,7 @@ export type QuizStart = {
 
 type State =
   | { kind: "loading" }
-  | { kind: "error"; message: string }
+  | { kind: "error"; message: string; signedOut: boolean }
   | { kind: "asking"; run: QuizStart; question: QuestionView; remaining: number; picked?: number; result?: AnswerResult; busy?: boolean }
   | { kind: "done"; score: number; passed: boolean; graded: boolean; nextLessonId: string | null };
 
@@ -30,6 +32,7 @@ export function Quiz(props: {
   onRestart: () => void;
   onRetry?: () => void;
 }) {
+  const router = useRouter();
   const [state, setState] = useState<State>({ kind: "loading" });
   // Set synchronously on the first click, before React re-renders, so a double click can't send
   // two answers for one question. Cleared when moving to the next question.
@@ -42,7 +45,7 @@ export function Quiz(props: {
     let live = true;
     start.current()
       .then((run) => live && setState({ kind: "asking", run, question: run.question, remaining: run.remaining }))
-      .catch((e: Error) => live && setState({ kind: "error", message: e.message }));
+      .catch((e: unknown) => live && setState({ kind: "error", ...describeQuizError(e) }));
     return () => {
       live = false;
     };
@@ -55,9 +58,21 @@ export function Quiz(props: {
         <p role="alert" className="text-destructive">
           {state.message}
         </p>
-        <Button variant="outline" onClick={props.onRetry ?? props.onRestart}>
-          Try again
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {state.signedOut && (
+            <Button
+              onClick={() => {
+                router.push("/login");
+                router.refresh(); // the header still shows them as logged in
+              }}
+            >
+              Log in
+            </Button>
+          )}
+          <Button variant="outline" onClick={props.onRetry ?? props.onRestart}>
+            Try again
+          </Button>
+        </div>
       </div>
     );
   if (state.kind === "done")
@@ -87,7 +102,7 @@ export function Quiz(props: {
       const result = await s.run.answer(i);
       setState({ ...s, picked: i, result, busy: false });
     } catch (e) {
-      setState({ kind: "error", message: (e as Error).message });
+      setState({ kind: "error", ...describeQuizError(e) });
     }
   };
   const advance = () => {

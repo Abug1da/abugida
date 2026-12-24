@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PASS_SCORE_PERCENT } from "@/lib/fidel/engine";
+import { LearnerError } from "@/lib/fidel/quiz-error";
 import {
   getInitialLessonStep,
   getLessonSteps,
@@ -144,7 +145,7 @@ export function LessonPlayer(props: {
       if (!resumed.ok) {
         if (resumed.reason === "error") {
           if (activeRun.current === token) activeSessionId.current = null;
-          throw new Error(resumed.error);
+          throw new LearnerError(resumed.error, resumed.signedOut);
         }
         if (activeRun.current === token) {
           activeSessionId.current = null;
@@ -192,7 +193,7 @@ export function LessonPlayer(props: {
         activeSessionId.current = null;
         if (started.reason === "conflict") pendingRestartSessionId.current = null;
       }
-      throw new Error(started.error);
+      throw new LearnerError(started.error, started.signedOut);
     }
     if (activeRun.current === token) {
       pendingRestartSessionId.current = null;
@@ -374,7 +375,7 @@ function makeTestRun(started: StartedTest, onDone: () => void): QuizStart {
     graded: true,
     answer: async (optionIndex) => {
       const result = await answerTest(started.sessionId, step, optionIndex);
-      if ("error" in result) throw new Error(result.error);
+      if ("error" in result) throw new LearnerError(result.error, result.signedOut);
       step++;
       if (result.done) onDone();
       return result;

@@ -18,7 +18,9 @@ type Resume =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number }
   | { ok: false; reason: "none" }
   | { ok: false; reason: "other-lesson"; replaceToken: string }
-  | { ok: false; reason: "error"; error: string };
+  | { ok: false; reason: "error"; error: string; signedOut?: boolean };
+
+const SIGNED_OUT = { error: "You're logged out. Log in to keep going.", signedOut: true };
 
 /** Opaque, one-way confirmation token for replacing another lesson's open session so
     replacement confirmation stays separate from the session ID accepted by `answerTest`. */
@@ -44,7 +46,7 @@ async function withActionErrorLogging<T>(route: string, run: () => Promise<T>): 
 
 async function resumeTestImpl(lessonId: string): Promise<Resume> {
   const viewer = await getViewer();
-  if (!viewer) return { ok: false, reason: "error", error: "Log in to take the test." };
+  if (!viewer) return { ok: false, reason: "error", ...SIGNED_OUT };
   const access = await lessonAccess(viewer, lessonId);
   if (!access.ok) return { ok: false, reason: "error", error: "This lesson isn't available yet." };
   if (access.status === "preview") return { ok: false, reason: "error", error: "Previews don't record tests." };
@@ -93,7 +95,7 @@ async function startTestImpl(
   options?: { restart?: boolean; expectedSessionId?: string; replaceToken?: string },
 ): Promise<StartTestOutcome> {
   const viewer = await getViewer();
-  if (!viewer) return { ok: false, reason: "error", error: "Log in to take the test." };
+  if (!viewer) return { ok: false, reason: "error", ...SIGNED_OUT };
   const access = await lessonAccess(viewer, lessonId);
   if (!access.ok) return { ok: false, reason: "error", error: "This lesson isn't available yet." };
   if (access.status === "preview") return { ok: false, reason: "error", error: "Previews don't record tests." };
@@ -142,9 +144,9 @@ async function startTestImpl(
   return started;
 }
 
-async function answerTestImpl(sessionId: string, step: number, optionIndex: number): Promise<AnswerResult | { error: string }> {
+async function answerTestImpl(sessionId: string, step: number, optionIndex: number): Promise<AnswerResult | { error: string; signedOut?: boolean }> {
   const viewer = await getViewer();
-  if (!viewer) return { error: "Log in to take the test." };
+  if (!viewer) return SIGNED_OUT;
   const content = await loadContent();
   let finishedLessonId: string | null = null;
 
@@ -239,6 +241,6 @@ export async function startTest(
   return withActionErrorLogging("action:startTest", () => startTestImpl(lessonId, options));
 }
 
-export async function answerTest(sessionId: string, step: number, optionIndex: number): Promise<AnswerResult | { error: string }> {
+export async function answerTest(sessionId: string, step: number, optionIndex: number): Promise<AnswerResult | { error: string; signedOut?: boolean }> {
   return withActionErrorLogging("action:answerTest", () => answerTestImpl(sessionId, step, optionIndex));
 }

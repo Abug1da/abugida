@@ -13,8 +13,11 @@ const MARKS: { mark: RegExp; meaning: (example: string) => string }[] = [
 export function SoundKey({ rows }: { rows: LearnRow[] }) {
   const sounds = rows.flatMap((r) => r.cards.map((c) => c.romanization));
   const used = MARKS.flatMap(({ mark, meaning }) => {
-    const found = sounds.map((s) => mark.exec(s)).find((m) => m !== null);
-    return found?.[1] ? [{ mark: found[1], meaning: meaning(found.input) }] : [];
+    const example = sounds.find((s) => mark.test(s));
+    if (!example) return [];
+    // Both apostrophes, if an editor typed ' in one letter and ’ is in the others.
+    const written = new Set(sounds.map((s) => mark.exec(s)?.[1]).filter(Boolean));
+    return [{ mark: [...written].join(" "), meaning: meaning(example) }];
   });
   if (used.length === 0) return null;
   return (

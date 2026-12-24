@@ -7,11 +7,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
+import { useHydrated } from "@/lib/use-hydrated";
 
 export function ForgotPasswordForm() {
   const [sentTo, setSentTo] = useState<string>();
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
+  const hydrated = useHydrated();
   const sentRef = useRef<HTMLParagraphElement>(null);
   // The form unmounts once sent; move focus to the confirmation so it isn't lost.
   useEffect(() => {
@@ -59,7 +61,7 @@ export function ForgotPasswordForm() {
             </Link>
           </div>
         ) : (
-          <form onSubmit={submit} className="flex flex-col gap-4">
+          <form method="post" onSubmit={submit} className="flex flex-col gap-4">
             <div className="grid gap-2">
               <Label htmlFor="email">Email</Label>
               <Input
@@ -78,7 +80,7 @@ export function ForgotPasswordForm() {
                 {error}
               </p>
             )}
-            <Button type="submit" disabled={pending} className="h-11 text-base">
+            <Button type="submit" disabled={pending || !hydrated} className="h-11 text-base">
               {pending ? "One moment…" : "Send reset link"}
             </Button>
             <Link

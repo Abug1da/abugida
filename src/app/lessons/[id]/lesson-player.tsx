@@ -325,7 +325,7 @@ export function LessonPlayer(props: {
             extra={(done) =>
               // "Next lesson" only once it's actually unlocked; the server reports the current next lesson.
               (done.passed || props.alreadyComplete) && done.nextLessonId ? (
-                <Link href={`/lessons/${done.nextLessonId}`} className={buttonVariants({ variant: "outline" })}>
+                <Link href={`/lessons/${done.nextLessonId}`} className={buttonVariants({ variant: done.passed ? "default" : "outline" })}>
                   Next lesson
                 </Link>
               ) : (

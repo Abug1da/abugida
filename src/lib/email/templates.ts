@@ -12,7 +12,7 @@ function render(to: string, subject: string, lines: string[], action: { label: s
 <body style="font-family:system-ui,sans-serif;line-height:1.5;color:#2b2420;max-width:480px;margin:0 auto;padding:24px">
 ${lines.map((l) => `<p>${escape(l)}</p>`).join("\n")}
 <p><a href="${escape(action.url)}" style="display:inline-block;background:#2f5d46;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">${escape(action.label)}</a></p>
-<p style="font-size:14px;color:#6b625b">Or paste this link into your browser:<br>${escape(action.url)}</p>
+<p style="font-size:14px;color:#6b625b">Or paste this link into your browser:<br><span style="word-break:break-all">${escape(action.url)}</span></p>
 <p style="font-size:14px;color:#6b625b">${escape(footer)}</p>
 <p style="font-size:14px;color:#6b625b">Abugida · theabugida.org</p>
 </body></html>`;

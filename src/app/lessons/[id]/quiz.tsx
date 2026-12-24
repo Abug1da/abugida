@@ -35,6 +35,31 @@ function errorState(error: unknown): State {
   return { kind: "error", ...describeQuizError(error) };
 }
 
+/**
+ * Drops the second click of a double click (or double tap) on `first`. The page changes under the pointer
+ * after the first one, so the second could press a button the learner hasn't seen yet.
+ */
+function ignoreSecondClick(first: MouseEvent) {
+  if (first.detail === 0) return; // a key press: it also makes a click, but one with no click count
+  const button = first.currentTarget.getBoundingClientRect(); // where it was before the page changed
+  const drift = 8;
+  window.addEventListener(
+    "click",
+    (next) => {
+      const onButton =
+        next.clientX > button.left - drift &&
+        next.clientX < button.right + drift &&
+        next.clientY > button.top - drift &&
+        next.clientY < button.bottom + drift;
+      if (next.detail > 0 && onButton && next.timeStamp - first.timeStamp < 500) {
+        next.preventDefault();
+        next.stopPropagation();
+      }
+    },
+    { capture: true, once: true },
+  );
+}
+
 type QuizDone = { passed: boolean; nextLessonId: string | null };
 
 /** Shared by Practice (answers checked in the browser) and the Test (answers checked by the server). */
@@ -138,6 +163,7 @@ export function Quiz(props: {
   const advance = (event: MouseEvent) => {
     const r = s.result!;
     answering.current = false;
+    ignoreSecondClick(event);
     // The button that was pressed goes away, and focus would go with it. Move it to what comes next, so
     // the keyboard carries on from there and screen readers read it out.
     flushSync(() => {

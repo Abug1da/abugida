@@ -88,6 +88,9 @@ test('session: always 4 options, never two that sound or read the same; row matc
         if (q.type === 'contrast') {
           assert.notEqual(q.subjectId, q.answer, `${lesson.id}: "which row is ${q.subjectId} from?" answers itself`)
           for (const row of q.options) assert.ok(known.has(row), `${lesson.id}: offers untaught row ${row}`)
+        } else {
+          const recording = charOf(ch, q.answer).audioUrl
+          assert.deepEqual(q.options.filter((id) => charOf(ch, id).audioUrl === recording), [q.answer], `${lesson.id}: two answers play one recording`)
         }
       }
     }
@@ -105,6 +108,13 @@ test('session: same-sound fidel get a row-match question, never an ambiguous sou
   }
   const ambiguous = (id: string) => Object.values(ch).some((c) => c.id !== id && c.romanization === charOf(ch, id).romanization)
   assert.ok(qs.every((q) => q.type !== 'produce' || !ambiguous(q.subjectId)))
+})
+
+test('session: a lesson with too few recordings still gets its options', () => {
+  const tiny = clone(content)
+  tiny.lessons = [{ ...at(tiny.lessons, 0), characterIds: [...'ሀሁሂሃ'] }] // ሀ hā and ሃ ha play one recording
+  assert.deepEqual(validateCourse(tiny), [])
+  for (const q of createSession(tiny, at(tiny.lessons, 0), {}, seeded(1)).queue) assert.equal(new Set(q.options).size, OPTION_COUNT)
 })
 
 test('session: drafts never supply distractors or review items', () => {

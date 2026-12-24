@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { nextPublishedLessonId, OPTION_COUNT, validateCourse, type Content } from './content.ts'
-import { createSession, finishSession, lessonStatuses, planTestResume, planTestStart, resumeTarget, submit, type Session } from './engine.ts'
+import { createSession, finishSession, lessonStatuses, planTestResume, planTestStart, resumeTarget, scorePercent, submit, type Session } from './engine.ts'
 import { seedContent } from './seed/index.ts'
 
 function seeded(seed: number) {
@@ -146,6 +146,15 @@ test('flow: miss re-asked once; score counts only the lesson’s own characters;
 
   const failed = finishSession(answerAll(createSession(content, l1, {}, seeded(2)), () => false), {})
   assert.equal(failed.passed, false)
+})
+
+test('scorePercent: shows the pass mark only to a score that passed', () => {
+  assert.equal(scorePercent(23 / 33), 69) // 69.7%, not a pass
+  assert.equal(scorePercent(21 / 30), 70)
+  assert.equal(scorePercent(29 / 50), 58) // 57.99999999999999 in floating point
+  assert.equal(scorePercent(6 / 7), 86)
+  assert.equal(scorePercent(0), 0)
+  assert.equal(scorePercent(1), 100)
 })
 
 test('nextPublishedLessonId: skips drafts, null for the last lesson or an unpublished one', () => {

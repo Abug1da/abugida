@@ -49,6 +49,13 @@ const MASTERY_STREAK = 2 // only used to pick review items
 export const PASS_SCORE = 0.7
 export const PASS_SCORE_PERCENT = Math.round(PASS_SCORE * 100)
 
+/** A score as a whole percent. One that just missed the pass mark (23 of 33) stays below it, so
+    "70%" is never shown for a test that wasn't passed. */
+export function scorePercent(score: number): number {
+  const percent = Math.round(score * 100)
+  return score < PASS_SCORE ? Math.min(percent, PASS_SCORE_PERCENT - 1) : percent
+}
+
 const TYPES: readonly QuestionType[] = ['recognize', 'produce', 'contrast']
 const typeFor = (index: number): QuestionType => TYPES[index % TYPES.length] ?? 'recognize'
 

@@ -191,7 +191,7 @@ async function answerTestImpl(sessionId: string, step: number, optionIndex: numb
         .values({ userId: viewer.id, characterId, ...values })
         .onConflictDoUpdate({ target: [characterProgress.userId, characterProgress.characterId], set: values });
     }
-    await tx
+    const [saved] = await tx
       .insert(lessonResult)
       .values({
         userId: viewer.id,
@@ -209,12 +209,14 @@ async function answerTestImpl(sessionId: string, step: number, optionIndex: numb
           completedAt: sql`coalesce(${lessonResult.completedAt}, excluded.completed_at)`,
           lastPlayed: now,
         },
-      });
+      })
+      .returning({ completedAt: lessonResult.completedAt });
     await tx
       .update(testSession)
       .set({ state: { ...state, session, step: state.step + 1 }, finishedAt: now })
       .where(eq(testSession.id, sessionId));
-    const nextLessonId = nextPublishedLessonId(content, row.lessonId);
+    // Only once it's unlocked, by this test or an earlier one.
+    const nextLessonId = saved?.completedAt ? nextPublishedLessonId(content, row.lessonId) : null;
     return { correct, correctIndex, done: { score: done.score, passed: done.passed, nextLessonId } };
   });
 }

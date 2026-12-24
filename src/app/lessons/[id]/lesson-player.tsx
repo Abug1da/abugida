@@ -347,8 +347,8 @@ export function LessonPlayer(props: {
             onRestart={() => beginTest()}
             onRetry={retryTest}
             extra={(done) =>
-              // "Next lesson" only once it's actually unlocked; the server reports the current next lesson.
-              (done.passed || alreadyComplete) && done.nextLessonId ? (
+              // The server reports a next lesson only once it's unlocked.
+              done.nextLessonId ? (
                 <Link href={`/lessons/${done.nextLessonId}`} className={buttonVariants({ variant: done.passed ? "default" : "outline" })}>
                   Next lesson
                 </Link>

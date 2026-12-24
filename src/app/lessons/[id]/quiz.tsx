@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PASS_SCORE_PERCENT } from "@/lib/fidel/engine";
@@ -37,6 +38,9 @@ export function Quiz(props: {
   // Set synchronously on the first click, before React re-renders, so a double click can't send
   // two answers for one question. Cleared when moving to the next question.
   const answering = useRef(false);
+  // The question, or the result once the quiz is done: where `advance` moves focus.
+  const focusRef = useRef<HTMLDivElement>(null);
+  const id = useId();
   // Start exactly once per mount: for the Test, starting creates a server session, so a parent
   // re-render must never start another. (Restart remounts the quiz with a new key.)
   const start = useRef(props.start);
@@ -78,7 +82,9 @@ export function Quiz(props: {
   if (state.kind === "done")
     return (
       <div className="flex flex-col items-start gap-3">
-        <p className="text-2xl font-semibold">{Math.round(state.score * 100)}% on the first try</p>
+        <p ref={focusRef} tabIndex={-1} className="text-2xl font-semibold outline-none">
+          {Math.round(state.score * 100)}% on the first try
+        </p>
         {state.graded && (
           <p className="text-muted-foreground">
             {state.passed
@@ -105,23 +111,43 @@ export function Quiz(props: {
       setState({ kind: "error", ...describeQuizError(e) });
     }
   };
-  const advance = () => {
+  const advance = (event: MouseEvent) => {
     const r = s.result!;
     answering.current = false;
-    if (r.done) setState({ kind: "done", ...r.done, graded: !!s.run.graded });
-    else if (r.next) setState({ kind: "asking", run: s.run, question: r.next.question, remaining: r.next.remaining });
+    // The button that was pressed goes away, and focus would go with it. Move it to what comes next, so
+    // the keyboard carries on from there and screen readers read it out.
+    flushSync(() => {
+      if (r.done) setState({ kind: "done", ...r.done, graded: !!s.run.graded });
+      else if (r.next) setState({ kind: "asking", run: s.run, question: r.next.question, remaining: r.next.remaining });
+    });
+    // A keyboard press has no click count. Only then may the page scroll to show the question.
+    focusRef.current?.focus({ preventScroll: event.detail > 0 });
   };
 
   return (
     <div className="flex max-w-reading flex-col gap-5">
       {props.intro}
-      <div className="flex items-baseline justify-between gap-4">
-        <p className="font-medium">{s.question.instruction}</p>
-        <span className="text-sm text-muted-foreground">{s.remaining} left</span>
+      <div
+        ref={focusRef}
+        tabIndex={-1}
+        role="group"
+        aria-labelledby={`${id}-instruction ${id}-prompt`}
+        className="flex flex-col gap-5 outline-none"
+      >
+        <div className="flex items-baseline justify-between gap-4">
+          <p id={`${id}-instruction`} className="font-medium">
+            {s.question.instruction}
+          </p>
+          <span className="text-sm text-muted-foreground">{s.remaining} left</span>
+        </div>
+        <p
+          id={`${id}-prompt`}
+          lang={s.question.promptIsFidel ? "am" : undefined}
+          className={cn("text-center", s.question.promptIsFidel ? "font-fidel text-7xl leading-snug" : "text-4xl font-semibold")}
+        >
+          {s.question.prompt}
+        </p>
       </div>
-      <p lang={s.question.promptIsFidel ? "am" : undefined} className={cn("text-center", s.question.promptIsFidel ? "font-fidel text-7xl leading-snug" : "text-4xl font-semibold")}>
-        {s.question.prompt}
-      </p>
       <div className="grid grid-cols-2 gap-3">
         {s.question.options.map((label, i) => {
           const isRight = s.result && i === s.result.correctIndex;

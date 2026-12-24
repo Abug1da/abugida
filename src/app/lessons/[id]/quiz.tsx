@@ -198,7 +198,8 @@ export function Quiz(props: {
           {s.question.prompt}
         </p>
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      {/* Letters and sounds have different sizes. New buttons when that changes, or the text would visibly grow or shrink. */}
+      <div key={String(s.question.optionsAreFidel)} className="grid grid-cols-2 gap-3">
         {s.question.options.map((label, i) => {
           const isRight = s.result && i === s.result.correctIndex;
           const isWrongPick = s.result && i === s.picked && !s.result.correct;
@@ -213,7 +214,7 @@ export function Quiz(props: {
               lang={s.question.optionsAreFidel ? "am" : undefined}
               className={cn(
                 "h-16 text-2xl",
-                s.question.optionsAreFidel && "font-ethiopic text-3xl",
+                s.question.optionsAreFidel && "font-ethiopic text-5xl",
                 isRight && "border-primary bg-primary/10",
                 isWrongPick && "border-destructive bg-destructive/10",
               )}

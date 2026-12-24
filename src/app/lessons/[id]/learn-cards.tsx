@@ -2,12 +2,14 @@
 
 import { Volume2 } from "lucide-react";
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 
 export type Card = { fidel: string; romanization: string; audioUrl: string | null };
 
 export function LearnCards({ cards }: { cards: Card[] }) {
   const lastPress = useRef(0);
+  const messageRef = useRef<HTMLParagraphElement>(null);
   const [failedPress, setFailedPress] = useState<number | null>(null);
 
   const listen = (button: HTMLElement, audioUrl: string) => {
@@ -15,12 +17,13 @@ export function LearnCards({ cards }: { cards: Card[] }) {
     // Only the latest press counts: an earlier letter's sound may still be loading, and can fail late.
     const finish = (failed: number | null) => {
       if (lastPress.current !== press) return;
-      setFailedPress(failed);
-      if (failed === null) return;
-      // Near the bottom of the screen the message would cover the button to press again. Its scroll
-      // margin leaves room for the message. Don't pull the page back if they've scrolled on.
-      const { top } = button.getBoundingClientRect();
-      if (top > 0 && top < window.innerHeight) button.scrollIntoView({ block: "nearest" });
+      flushSync(() => setFailedPress(failed));
+      if (!messageRef.current) return;
+      // If the message landed on the button to press again, scroll the button clear of it. A button
+      // they've scrolled away from stays where it is.
+      const { top, bottom } = button.getBoundingClientRect();
+      const covered = bottom - messageRef.current.getBoundingClientRect().top;
+      if (covered > 0 && top < window.innerHeight) window.scrollBy(0, covered + 8);
     };
     new Audio(audioUrl).play().then(
       () => finish(null),
@@ -43,7 +46,6 @@ export function LearnCards({ cards }: { cards: Card[] }) {
               <Button
                 variant="ghost"
                 size="sm"
-                className="scroll-mb-24"
                 aria-label={`Listen to ${c.fidel}`}
                 onClick={(event) => listen(event.currentTarget, c.audioUrl!)}
               >
@@ -58,6 +60,7 @@ export function LearnCards({ cards }: { cards: Card[] }) {
       {failedPress !== null && (
         <p
           key={failedPress}
+          ref={messageRef}
           role="alert"
           className="sticky bottom-4 rounded-xl border bg-card p-3 text-sm text-destructive"
         >

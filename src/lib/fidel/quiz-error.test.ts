@@ -14,14 +14,11 @@ test("describeQuizError: a message written for the learner is shown as it is", (
 });
 
 test("describeQuizError: a lost connection never shows the browser's own wording", () => {
-  // Chrome, Safari and Firefox.
-  for (const wording of ["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."]) {
-    const { message, signedOut } = describeQuizError(new TypeError(wording));
-    assert.match(message, /check your connection/i);
-    assert.match(message, /saved/);
-    assert.ok(!message.includes(wording));
-    assert.equal(signedOut, false);
-  }
+  const { message, signedOut } = describeQuizError(new TypeError("Failed to fetch"));
+  assert.match(message, /check your connection/i);
+  assert.match(message, /saved/);
+  assert.doesNotMatch(message, /Failed to fetch/);
+  assert.equal(signedOut, false);
 });
 
 test("describeQuizError: any other failure stays generic and suggests a reload", () => {

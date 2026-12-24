@@ -120,8 +120,11 @@ function question(content: Content, target: Character, preferred: QuestionType, 
     const tiers = [knownHeads.filter((h) => target.contrastFamilies.includes(h.id)), knownHeads]
     return { type, subjectId: target.id, answer: head.id, options: pickOptions(head, (c) => c.id, tiers, rand), retry: false }
   }
-  const sameFamily = pool.filter((c) => c.family === target.family)
-  const options = pickOptions(target, (c) => c.romanization, [shuffle(sameFamily, rand).slice(0, 2), pool], rand)
+  // Some fidel read differently but play one recording (ሀ hā and ሃ ha, ኡ u and ዑ ‘u), so by ear
+  // both would be right. The whole pool comes last only so that a tiny lesson still gets its options.
+  const distinct = pool.filter((c) => !c.audioUrl || c.audioUrl !== target.audioUrl)
+  const sameFamily = distinct.filter((c) => c.family === target.family)
+  const options = pickOptions(target, (c) => c.romanization, [shuffle(sameFamily, rand).slice(0, 2), distinct, pool], rand)
   return { type, subjectId: target.id, answer: target.id, options, retry: false }
 }
 

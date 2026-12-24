@@ -148,9 +148,10 @@ async function answerTestImpl(sessionId: string, step: number, optionIndex: numb
   const viewer = await getViewer();
   if (!viewer) return SIGNED_OUT;
   const content = await loadContent();
-  let finishedLessonId: string | null = null;
 
-  const result = await getDb().transaction(async (tx) => {
+  // No revalidatePath here, not even after the last answer: it makes the reply reload the whole page if
+  // the site was updated during the test, and the result is lost. LessonPlayer refreshes on leaving.
+  return getDb().transaction(async (tx) => {
     const [row] = await tx
       .select()
       .from(testSession)
@@ -214,18 +215,8 @@ async function answerTestImpl(sessionId: string, step: number, optionIndex: numb
       .set({ state: { ...state, session, step: state.step + 1 }, finishedAt: now })
       .where(eq(testSession.id, sessionId));
     const nextLessonId = nextPublishedLessonId(content, row.lessonId);
-    finishedLessonId = row.lessonId;
     return { correct, correctIndex, done: { score: done.score, passed: done.passed, nextLessonId } };
   });
-
-  // The lesson list (statuses) changed. Skipped if the lesson was unpublished mid-Test, since
-  // revalidating also re-renders this lesson's page, which would then be a 404.
-  const stillPublished = content.lessons.some((l) => l.status === "published" && l.id === finishedLessonId);
-  if (finishedLessonId && stillPublished) {
-    revalidatePath("/lessons");
-    revalidatePath("/");
-  }
-  return result;
 }
 
 /** Read-only resume for automatic mount/restore paths: returns the open Test only when it

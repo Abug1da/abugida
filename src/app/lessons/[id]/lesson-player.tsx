@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PASS_SCORE_PERCENT } from "@/lib/fidel/engine";
@@ -65,6 +66,27 @@ export function LessonPlayer(props: {
   const activeSessionId = useRef<string | null>(null);
   const pendingRestartSessionId = useRef<string | null>(null);
   const activeRun = useRef(0);
+
+  // A finished test changes this lesson's status, but the pages the browser kept (the lesson list, home)
+  // still show the old one. Refresh them on leaving the lesson, not before: after a site update a
+  // refresh reloads the page, and the learner would lose sight of the result.
+  const router = useRouter();
+  const [passedNow, setPassedNow] = useState(false);
+  const alreadyComplete = props.alreadyComplete || passedNow;
+  const finishedTest = useRef(false);
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      if (finishedTest.current) router.refresh();
+    };
+  }, [router]);
+  const onTestDone = (passed: boolean) => {
+    finishedTest.current = true;
+    if (passed) setPassedNow(true);
+    if (left.current) router.refresh(); // the last answer's reply came after they left
+  };
 
   // If the browser restores this page from bfcache while mid-test, re-read the live server
   // session with the read-only resume action so another lesson's session is never replaced.
@@ -162,7 +184,8 @@ export function LessonPlayer(props: {
         activeSessionId.current = resumed.sessionId;
         setResumedMidTest(resumed.step > 0);
       }
-      return makeTestRun(resumed, () => {
+      return makeTestRun(resumed, (passed) => {
+        onTestDone(passed);
         if (activeRun.current === token) {
           activeSessionId.current = null;
         }
@@ -200,7 +223,8 @@ export function LessonPlayer(props: {
       activeSessionId.current = started.sessionId;
       setResumedMidTest(started.resumed && started.step > 0);
     }
-    return makeTestRun(started, () => {
+    return makeTestRun(started, (passed) => {
+      onTestDone(passed);
       if (activeRun.current === token) {
         activeSessionId.current = null;
       }
@@ -276,7 +300,7 @@ export function LessonPlayer(props: {
         ) : testMode.kind === "ready" ? (
           <div className="flex max-w-reading flex-col items-start gap-4">
             <p className="text-muted-foreground">
-              {props.alreadyComplete
+              {alreadyComplete
                 ? "You've passed this lesson. Take the test again any time."
                 : `Score ${PASS_SCORE_PERCENT}% or more to unlock the next lesson.`}{" "}
               Only your first answer to each question counts.
@@ -304,7 +328,7 @@ export function LessonPlayer(props: {
             intro={
               <div className="flex flex-col gap-2">
                 <p className="max-w-reading text-muted-foreground">
-                  {props.alreadyComplete
+                  {alreadyComplete
                     ? "You've passed this lesson. Take the test again any time."
                     : `Score ${PASS_SCORE_PERCENT}% or more to unlock the next lesson.`}{" "}
                   Only your first answer to each question counts.
@@ -324,7 +348,7 @@ export function LessonPlayer(props: {
             onRetry={retryTest}
             extra={(done) =>
               // "Next lesson" only once it's actually unlocked; the server reports the current next lesson.
-              (done.passed || props.alreadyComplete) && done.nextLessonId ? (
+              (done.passed || alreadyComplete) && done.nextLessonId ? (
                 <Link href={`/lessons/${done.nextLessonId}`} className={buttonVariants({ variant: done.passed ? "default" : "outline" })}>
                   Next lesson
                 </Link>
@@ -367,7 +391,7 @@ function practiceRun(questions: PracticeQuestion[]): QuizStart {
   };
 }
 
-function makeTestRun(started: StartedTest, onDone: () => void): QuizStart {
+function makeTestRun(started: StartedTest, onDone: (passed: boolean) => void): QuizStart {
   let step = started.step;
   return {
     question: started.question,
@@ -377,7 +401,7 @@ function makeTestRun(started: StartedTest, onDone: () => void): QuizStart {
       const result = await answerTest(started.sessionId, step, optionIndex);
       if ("error" in result) throw new LearnerError(result.error, result.signedOut);
       step++;
-      if (result.done) onDone();
+      if (result.done) onDone(result.done.passed);
       return result;
     },
   };

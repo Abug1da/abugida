@@ -307,7 +307,13 @@ test("sign-up, email verification, login, lesson test, and reload persistence", 
   await expect(page.getByRole("heading", { name: "Your account", level: 1 })).toBeVisible();
   await expectNoHorizontalOverflow(page, "/account");
 
-  // 10. Log out.
+  // 10. Log out, first with the request failing.
+  await page.route("**/api/auth/sign-out", (route) => route.abort());
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expect(page.getByText("Couldn't log out.")).toBeVisible();
+  await expect(page).toHaveURL(/\/account$/);
+  await expectNoHorizontalOverflow(page, "failed log-out");
+  await page.unroute("**/api/auth/sign-out");
   await page.getByRole("button", { name: "Log out" }).click();
   await expect(page.getByRole("banner").getByRole("link", { name: "Log in" })).toBeVisible();
 });

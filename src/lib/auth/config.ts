@@ -56,8 +56,8 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
     const requestId = request ? extractRequestId(request.headers) : undefined;
     const startedAt = performance.now();
     const caps = {
-      // Repeat sign-ups leave one send free for the password reset their email points to.
-      inboxHourly: kind === "existing" ? EMAILS_PER_HOUR - 1 : EMAILS_PER_HOUR,
+      // Everything else leaves one send free for a password reset, so a locked-out learner can get in.
+      inboxHourly: kind === "reset" ? EMAILS_PER_HOUR : EMAILS_PER_HOUR - 1,
       daily: getEmailDailyCap(),
     };
     void sendLimitedEmail(emailSendStore, sendEmail, userId, kind, email, caps, requestId).catch((error) =>

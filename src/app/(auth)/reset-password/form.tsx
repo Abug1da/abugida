@@ -9,12 +9,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-rules";
+import { useHydrated } from "@/lib/use-hydrated";
 
 export function ResetPasswordForm({ token }: { token: string }) {
   const router = useRouter();
   const [done, setDone] = useState(false);
   const [error, setError] = useState<{ message: string; expired: boolean }>();
   const [pending, startTransition] = useTransition();
+  const hydrated = useHydrated();
   const doneRef = useRef<HTMLParagraphElement>(null);
 
   // Keep the token out of the address bar and history once the page has it.
@@ -68,7 +70,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
             </Link>
           </div>
         ) : (
-          <form onSubmit={submit} className="flex flex-col gap-4">
+          <form method="post" onSubmit={submit} className="flex flex-col gap-4">
             <div className="grid gap-2">
               <Label htmlFor="password">New password</Label>
               <Input
@@ -93,7 +95,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
                 )}
               </p>
             )}
-            <Button type="submit" disabled={pending} className="h-11 text-base">
+            <Button type="submit" disabled={pending || !hydrated} className="h-11 text-base">
               {pending ? "One moment…" : "Save new password"}
             </Button>
           </form>

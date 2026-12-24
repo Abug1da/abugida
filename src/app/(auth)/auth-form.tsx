@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-rules";
+import { useHydrated } from "@/lib/use-hydrated";
 
 // Goes through /api/auth (not a server action) so Better Auth's rate limiting applies.
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
@@ -17,6 +18,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [submittedEmail, setSubmittedEmail] = useState<string>();
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
+  const hydrated = useHydrated();
   const doneRef = useRef<HTMLParagraphElement>(null);
 
   // The form unmounts once submitted on sign-up; move focus to the confirmation so it isn't lost.
@@ -98,7 +100,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={submit} className="flex flex-col gap-4">
+        <form method="post" onSubmit={submit} className="flex flex-col gap-4">
           <div className="grid gap-2">
             <Label htmlFor="email">Email</Label>
             <Input
@@ -163,7 +165,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               {error}
             </p>
           )}
-          <Button type="submit" disabled={pending} className="h-11 text-base">
+          <Button type="submit" disabled={pending || !hydrated} className="h-11 text-base">
             {pending ? "One moment…" : signup ? "Sign up" : "Log in"}
           </Button>
           <p className="text-center text-sm text-muted-foreground">

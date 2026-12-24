@@ -238,7 +238,21 @@ export function Quiz(props: {
       <div className="flex min-h-11 items-center justify-between gap-4" aria-live="polite">
         {s.result && (
           <>
-            <span className={s.result.correct ? "text-primary" : "text-destructive"}>{s.result.correct ? "Correct" : "Not quite."}</span>
+            {s.result.correct ? (
+              <span className="text-primary">Correct</span>
+            ) : (
+              <span className="text-destructive">
+                Not quite. It&apos;s{" "}
+                <span
+                  lang={s.question.optionsAreFidel ? "am" : undefined}
+                  translate="no"
+                  className={cn("font-medium text-foreground", s.question.optionsAreFidel && "font-ethiopic text-2xl")}
+                >
+                  {s.question.options[s.result.correctIndex]}
+                </span>
+                .
+              </span>
+            )}
             <Button onClick={advance}>{s.result.done ? "See result" : "Next"}</Button>
           </>
         )}

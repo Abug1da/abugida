@@ -136,7 +136,9 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         // on save, so the reply stays the same whether or not the address already has an account.
         if (
           ctx.path === "/sign-up/email" &&
-          (ctx.body?.name || ctx.body?.image || ctx.body?.email?.length > MAX_EMAIL_LENGTH)
+          (ctx.body?.name ||
+            ctx.body?.image ||
+            (typeof ctx.body?.email === "string" && ctx.body.email.length > MAX_EMAIL_LENGTH))
         ) {
           throw new APIError("BAD_REQUEST", { message: "Sign up with just an email address and a password." });
         }

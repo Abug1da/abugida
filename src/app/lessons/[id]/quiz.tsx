@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } f
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { PASS_SCORE_PERCENT } from "@/lib/fidel/engine";
+import { PASS_SCORE_PERCENT, scorePercent } from "@/lib/fidel/engine";
 import { describeQuizError } from "@/lib/fidel/quiz-error";
 import type { AnswerResult, QuestionView } from "@/lib/fidel/view";
 
@@ -86,7 +86,7 @@ export function Quiz(props: {
     return (
       <div className="flex flex-col items-start gap-3">
         <p ref={focusRef} tabIndex={-1} className="text-2xl font-semibold outline-none">
-          {Math.round(state.score * 100)}% on the first try
+          {scorePercent(state.score)}% on the first try
         </p>
         {state.graded && (
           <p className="text-muted-foreground">

@@ -79,7 +79,10 @@ export function Quiz(props: {
         </div>
       </div>
     );
-  if (state.kind === "done")
+  if (state.kind === "done") {
+    const extra = props.extra?.({ passed: state.passed, nextLessonId: state.nextLessonId });
+    // After a pass, going on to the next lesson is the main thing to do, not taking the test again.
+    const goOn = state.passed && state.nextLessonId !== null;
     return (
       <div className="flex flex-col items-start gap-3">
         <p ref={focusRef} tabIndex={-1} className="text-2xl font-semibold outline-none">
@@ -93,11 +96,15 @@ export function Quiz(props: {
           </p>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button onClick={props.onRestart}>{props.finishedLabel}</Button>
-          {props.extra?.({ passed: state.passed, nextLessonId: state.nextLessonId })}
+          {goOn && extra}
+          <Button variant={goOn ? "outline" : "default"} onClick={props.onRestart}>
+            {props.finishedLabel}
+          </Button>
+          {!goOn && extra}
         </div>
       </div>
     );
+  }
 
   const s = state;
   const choose = async (i: number) => {

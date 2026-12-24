@@ -1,20 +1,20 @@
 import type { LearnRow } from "@/lib/fidel/learn";
 
 // The marks in the lessons' spellings that English doesn't use.
-const MARKS: { mark: string; meaning: (example: string) => string }[] = [
-  { mark: "ī", meaning: () => "“ee”, as in “see”." },
-  { mark: "ē", meaning: () => "Close to the “ay” in “say”." },
-  { mark: "ā", meaning: () => "Sounds the same as a. A few rows start with ā where most start with e." },
-  { mark: "’", meaning: (example) => `Say the sound before it with a short, sharp pop and no breath after, as in ${example}.` },
-  { mark: "‘", meaning: (example) => `An old throat sound that most people don't say today, so ${example} sounds like ${example.replace("‘", "")}.` },
+const MARKS: { mark: RegExp; meaning: (example: string) => string }[] = [
+  { mark: /(ī)/, meaning: () => "“ee”, as in “see”." },
+  { mark: /(ē)/, meaning: () => "Close to the “ay” in “say”." },
+  { mark: /(ā)/, meaning: () => "Sounds the same as a. A few rows start with ā where most start with e." },
+  { mark: /[a-z]([’'])/, meaning: (example) => `Say the sound before it with a short, sharp pop and no breath after, as in ${example}.` },
+  { mark: /(‘)/, meaning: (example) => `An old throat sound that most people don't say today, so ${example} sounds like ${example.replace("‘", "")}.` },
 ];
 
 /** Explains the marks this lesson uses, and nothing else. */
 export function SoundKey({ rows }: { rows: LearnRow[] }) {
   const sounds = rows.flatMap((r) => r.cards.map((c) => c.romanization));
   const used = MARKS.flatMap(({ mark, meaning }) => {
-    const example = sounds.find((s) => s.includes(mark));
-    return example ? [{ mark, meaning: meaning(example) }] : [];
+    const found = sounds.map((s) => mark.exec(s)).find((m) => m !== null);
+    return found?.[1] ? [{ mark: found[1], meaning: meaning(found.input) }] : [];
   });
   if (used.length === 0) return null;
   return (

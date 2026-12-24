@@ -14,10 +14,12 @@ export interface LearnRow {
   cards: LearnCard[];
 }
 
-// ‘ marks a throat sound that isn't said today: ዑ "‘u" sounds like ኡ "u".
-const spoken = (c: Character) => c.romanization.replace("‘", "");
+// Different spellings of one sound: ‘ isn't said today (ዑ "‘u" sounds like ኡ "u"), ā sounds like a,
+// and an editor may type ' for ’.
+const spoken = (c: Character) => c.romanization.replace("‘", "").replace("ā", "a").replace("'", "’");
 
-/** The lesson's letters by row, in lesson order. The 6th-order lesson has one letter from each of
+/** The lesson's letters by row; rows and the letters in them keep the lesson's order. A letter added
+    to a lesson later is saved after all the others, and still belongs with its row. The 6th-order lesson has one letter from each of
     33 rows, so it stays in one piece: a heading per letter would only get in the way. */
 export function learnRows(content: Content, lesson: Lesson): LearnRow[] {
   const lookup = (l: Lesson) => l.characterIds.flatMap((id) => content.characters[id] ?? []);
@@ -37,12 +39,17 @@ export function learnRows(content: Content, lesson: Lesson): LearnRow[] {
 
   return [...rows].map(([family, chars]) => {
     const sounds = soundsOf(family);
-    const sameAs = [...taught].filter((other) => {
+    const alike = [...taught].filter((other) => {
       const theirs = soundsOf(other);
-      return [...sounds].every(([order, sound]) => order === 1 || theirs.get(order) === sound);
+      return other !== family && [...sounds].every(([order, sound]) => order === 1 || theirs.get(order) === sound);
     });
+    const exact = alike.filter((other) => soundsOf(other).get(1) === sounds.get(1));
     taught.add(family);
-    const firstDiffers = sameAs.some((other) => soundsOf(other).get(1) !== sounds.get(1));
-    return { family, sameAs, firstDiffers, cards: chars.map(toCard) };
+    return {
+      family,
+      sameAs: exact.length > 0 ? exact : alike,
+      firstDiffers: alike.length > 0 && exact.length === 0,
+      cards: chars.map(toCard),
+    };
   });
 }

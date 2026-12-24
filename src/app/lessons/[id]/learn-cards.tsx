@@ -51,7 +51,8 @@ export function LearnCards({ rows }: { rows: LearnRow[] }) {
                     </Fragment>
                   ))}{" "}
                   {row.sameAs.length === 1 ? "row" : "rows"}
-                  {row.firstDiffers && ", apart from its first letter"}. You learn it because some words are still spelled with it.
+                  {row.firstDiffers && ", apart from its first letter"}. Each word has its usual spelling, so you learn{" "}
+                  {row.sameAs.length === 1 ? "both" : "them all"}.
                 </p>
               )}
             </div>

@@ -4,7 +4,7 @@ import { log } from "../log.ts";
 
 export const EMAILS_PER_HOUR = 3;
 
-export type EmailSendKind = "verify" | "reset";
+export type EmailSendKind = "verify" | "existing" | "reset";
 
 export interface EmailCaps {
   /** Per canonicalized inbox, per hour. */

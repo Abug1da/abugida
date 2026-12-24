@@ -28,6 +28,18 @@ export const verifyEmail = (to: string, url: string) =>
     "The link works for 24 hours. If you didn't sign up for Abugida, ignore this email.",
   );
 
+export const existingAccount = (to: string, url: string) =>
+  render(
+    to,
+    "You already have an Abugida account",
+    [
+      "Someone (hopefully you) tried to sign up for Abugida with this address, but it already has an account. Its password hasn't changed.",
+      "Log in with that password. If you don't know it, choose a new one.",
+    ],
+    { label: "Choose a new password", url },
+    "If this wasn't you, you can ignore this email.",
+  );
+
 export const resetPassword = (to: string, url: string) =>
   render(
     to,

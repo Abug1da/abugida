@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { unstable_isUnrecognizedActionError, useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
@@ -18,9 +18,22 @@ export type QuizStart = {
 
 type State =
   | { kind: "loading" }
-  | { kind: "error"; message: string; signedOut: boolean }
+  | { kind: "error"; message: string; signedOut: boolean; reload?: boolean }
   | { kind: "asking"; run: QuizStart; question: QuestionView; remaining: number; picked?: number; result?: AnswerResult; busy?: boolean }
   | { kind: "done"; score: number; passed: boolean; graded: boolean; nextLessonId: string | null };
+
+function errorState(error: unknown): State {
+  // The site was updated since this page loaded, and the server no longer knows the page's actions.
+  // Trying again would fail every time; only a reload helps.
+  if (unstable_isUnrecognizedActionError(error))
+    return {
+      kind: "error",
+      message: "The site was updated. Reload the page to keep going. Any earlier answers are saved.",
+      signedOut: false,
+      reload: true,
+    };
+  return { kind: "error", ...describeQuizError(error) };
+}
 
 type QuizDone = { passed: boolean; nextLessonId: string | null };
 
@@ -49,7 +62,7 @@ export function Quiz(props: {
     let live = true;
     start.current()
       .then((run) => live && setState({ kind: "asking", run, question: run.question, remaining: run.remaining }))
-      .catch((e: unknown) => live && setState({ kind: "error", ...describeQuizError(e) }));
+      .catch((e: unknown) => live && setState(errorState(e)));
     return () => {
       live = false;
     };
@@ -73,9 +86,13 @@ export function Quiz(props: {
               Log in
             </Button>
           )}
-          <Button variant="outline" onClick={props.onRetry ?? props.onRestart}>
-            Try again
-          </Button>
+          {state.reload ? (
+            <Button onClick={() => window.location.reload()}>Reload the page</Button>
+          ) : (
+            <Button variant="outline" onClick={props.onRetry ?? props.onRestart}>
+              Try again
+            </Button>
+          )}
         </div>
       </div>
     );
@@ -115,7 +132,7 @@ export function Quiz(props: {
       const result = await s.run.answer(i);
       setState({ ...s, picked: i, result, busy: false });
     } catch (e) {
-      setState({ kind: "error", ...describeQuizError(e) });
+      setState(errorState(e));
     }
   };
   const advance = (event: MouseEvent) => {

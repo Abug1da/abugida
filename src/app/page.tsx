@@ -8,14 +8,14 @@ import { getRequestId } from "@/lib/request-context";
 import { cn } from "@/lib/utils";
 
 // Placeholder copy and content. The seven forms of ለ show how the script works: one consonant,
-// seven vowel sounds.
+// seven vowel sounds. Spelled the way the lessons spell them.
 const orders = [
-  { fidel: "ለ", sound: "lä" },
+  { fidel: "ለ", sound: "le" },
   { fidel: "ሉ", sound: "lu" },
-  { fidel: "ሊ", sound: "li" },
+  { fidel: "ሊ", sound: "lī" },
   { fidel: "ላ", sound: "la" },
-  { fidel: "ሌ", sound: "le" },
-  { fidel: "ል", sound: "lə" },
+  { fidel: "ሌ", sound: "lē" },
+  { fidel: "ል", sound: "l" },
   { fidel: "ሎ", sound: "lo" },
 ];
 

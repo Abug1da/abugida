@@ -1,13 +1,13 @@
 "use client";
 
 import { Volume2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
+import type { LearnRow } from "@/lib/fidel/learn";
+import { cn } from "@/lib/utils";
 
-export type Card = { fidel: string; romanization: string; audioUrl: string | null };
-
-export function LearnCards({ cards }: { cards: Card[] }) {
+export function LearnCards({ rows }: { rows: LearnRow[] }) {
   const lastPress = useRef(0);
   const messageRef = useRef<HTMLParagraphElement>(null);
   const [failedPress, setFailedPress] = useState<number | null>(null);
@@ -34,28 +34,52 @@ export function LearnCards({ cards }: { cards: Card[] }) {
 
   return (
     <>
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-        {cards.map((c) => (
-          <li key={c.fidel} className="flex flex-col items-center gap-2 rounded-xl border p-4">
-            <span lang="am" className="font-fidel text-5xl leading-snug">
-              {c.fidel}
-            </span>
-            <span translate="no" className="text-muted-foreground">
-              {c.romanization || "—"}
-            </span>
-            {c.audioUrl && (
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={`Listen to ${c.fidel}`}
-                onClick={(event) => listen(event.currentTarget, c.audioUrl!)}
-              >
-                <Volume2 /> Listen
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
+      {rows.map((row) => (
+        <section key={row.family} aria-labelledby={row.family ? `row-${row.family}` : undefined} className="flex flex-col gap-3">
+          {row.family && (
+            <div className="flex flex-col gap-1">
+              <h2 id={`row-${row.family}`} className="text-lg font-semibold">
+                <Letter>{row.family}</Letter> row
+              </h2>
+              {row.sameAs.length > 0 && (
+                <p className="max-w-reading text-sm text-muted-foreground">
+                  Sounds the same as the{" "}
+                  {row.sameAs.map((family, i) => (
+                    <Fragment key={family}>
+                      {i > 0 && (i === row.sameAs.length - 1 ? " and " : ", ")}
+                      <Letter>{family}</Letter>
+                    </Fragment>
+                  ))}{" "}
+                  {row.sameAs.length === 1 ? "row" : "rows"}
+                  {row.firstDiffers && ", apart from its first letter"}. You learn it because some words are still spelled with it.
+                </p>
+              )}
+            </div>
+          )}
+          <ul className={cn("grid grid-cols-2 gap-3 lg:grid-cols-6", row.family ? "sm:grid-cols-3" : "sm:grid-cols-4")}>
+            {row.cards.map((c) => (
+              <li key={c.fidel} className="flex flex-col items-center gap-2 rounded-xl border p-4">
+                <span lang="am" className="font-fidel text-5xl leading-snug">
+                  {c.fidel}
+                </span>
+                <span translate="no" className="text-muted-foreground">
+                  {c.romanization || "—"}
+                </span>
+                {c.audioUrl && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Listen to ${c.fidel}`}
+                    onClick={(event) => listen(event.currentTarget, c.audioUrl!)}
+                  >
+                    <Volume2 /> Listen
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
       {/* Sticks to the bottom of the screen while the letters run past it. The key makes screen readers
           read it again when another try fails. */}
       {failedPress !== null && (
@@ -69,5 +93,13 @@ export function LearnCards({ cards }: { cards: Card[] }) {
         </p>
       )}
     </>
+  );
+}
+
+function Letter({ children }: { children: string }) {
+  return (
+    <span lang="am" translate="no" className="font-ethiopic text-foreground">
+      {children}
+    </span>
   );
 }

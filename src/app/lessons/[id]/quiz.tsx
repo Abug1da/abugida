@@ -7,19 +7,21 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PASS_SCORE_PERCENT, scorePercent } from "@/lib/fidel/engine";
 import { describeQuizError } from "@/lib/fidel/quiz-error";
-import type { AnswerResult, QuestionView } from "@/lib/fidel/view";
+import type { AnswerResult, QuestionView, TestDone } from "@/lib/fidel/view";
 
-export type QuizStart = {
+export type QuizRun = {
   question: QuestionView;
   remaining: number;
   graded?: boolean;
   answer: (optionIndex: number) => Promise<AnswerResult>;
 };
+/** Questions to answer, or the result of a Test that already ended. */
+export type QuizStart = QuizRun | { done: TestDone };
 
 type State =
   | { kind: "loading" }
   | { kind: "error"; message: string; signedOut: boolean; reload?: boolean }
-  | { kind: "asking"; run: QuizStart; question: QuestionView; remaining: number; picked?: number; result?: AnswerResult; busy?: boolean }
+  | { kind: "asking"; run: QuizRun; question: QuestionView; remaining: number; picked?: number; result?: AnswerResult; busy?: boolean }
   | { kind: "done"; score: number; passed: boolean; graded: boolean; nextLessonId: string | null };
 
 function errorState(error: unknown): State {
@@ -87,7 +89,11 @@ export function Quiz(props: {
   useEffect(() => {
     let live = true;
     start.current()
-      .then((run) => live && setState({ kind: "asking", run, question: run.question, remaining: run.remaining }))
+      .then((run) => {
+        if (!live) return;
+        if ("done" in run) setState({ kind: "done", ...run.done, graded: true });
+        else setState({ kind: "asking", run, question: run.question, remaining: run.remaining });
+      })
       .catch((e: unknown) => live && setState(errorState(e)));
     return () => {
       live = false;

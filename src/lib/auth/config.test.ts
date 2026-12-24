@@ -48,3 +48,33 @@ test("createAuth: preserves sign-up enumeration, session revocation, self-serve 
 
   assert.deepEqual(auth.options.advanced?.ipAddress?.ipAddressHeaders, ["x-real-ip"]);
 });
+
+function post(path: string, body: Record<string, unknown>) {
+  return auth.handler(
+    new Request(`http://localhost:3000/api/auth${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+test("createAuth: sign-up takes no name, picture or overlong address, and profiles can't be edited", async () => {
+  const valid = { name: "", email: "learner@example.com", password: "short", acceptTerms: true };
+  const refused = "Sign up with just an email address and a password.";
+  const signUpMessage = async (extra: Record<string, unknown>) => {
+    const res = await post("/sign-up/email", { ...valid, ...extra });
+    assert.equal(res.status, 400);
+    return ((await res.json()) as { message?: string }).message;
+  };
+
+  assert.equal(await signUpMessage({ name: "x".repeat(1000) }), refused);
+  assert.equal(await signUpMessage({ image: "https://example.com/a.png" }), refused);
+  assert.equal(await signUpMessage({ email: `${"a".repeat(243)}@example.com` }), refused);
+  // What the form sends gets past this check, at the longest allowed address too (then stops at the
+  // too-short password, before the database).
+  assert.notEqual(await signUpMessage({}), refused);
+  assert.notEqual(await signUpMessage({ email: `${"a".repeat(242)}@example.com` }), refused);
+
+  assert.equal((await post("/update-user", { name: "x" })).status, 404);
+});

@@ -164,29 +164,29 @@ test("sign-up, email verification, login, lesson test, and reload persistence", 
   expect(parsedVerificationUrl.pathname).toBe("/api/auth/verify-email");
   expect(parsedVerificationUrl.searchParams.get("token")).toBeTruthy();
 
-  // 5. Follow the email verification link and verify confirmation clears the unverified banner.
+  // 5. The verification link confirms the address without signing in; after logging in, the unverified banner is gone.
   await page.goto(verificationUrl);
   await expect(page).toHaveURL(/\/email-confirmed$/);
   await expect(page.getByRole("heading", { name: "Your email is confirmed" })).toBeVisible();
 
-  await page.getByRole("link", { name: "Go to your lessons" }).click();
-  await expect(page).toHaveURL(/\/lessons$/);
-  await expect(page.getByRole("heading", { name: "The fidel" })).toBeVisible();
-  await expect(page.getByRole("complementary", { name: "Confirm your email" })).toBeHidden();
-
-  // 6. Log out and explicitly test the Login flow.
-  await page.getByRole("button", { name: "Log out" }).click();
-  await expect(page.getByRole("banner").getByRole("link", { name: "Log in" })).toBeVisible();
-
-  await page.getByRole("banner").getByRole("link", { name: "Log in" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Log in" }).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(strongPassword);
   await page.getByRole("button", { name: "Log in" }).click();
-
   await expect(page).toHaveURL(/\/lessons$/);
   await expect(page.getByRole("heading", { name: "The fidel" })).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Confirm your email" })).toBeHidden();
+
+  // 6. Signing up again with the same address looks the same to the caller and emails the owner instead.
+  const repeatSignUp = await page.request.post("/api/auth/sign-up/email", {
+    headers: { origin: new URL(page.url()).origin },
+    data: { name: "", email, password: `${strongPassword}-other`, acceptTerms: true },
+  });
+  expect(repeatSignUp.status()).toBe(200);
+  await expect
+    .poll(() => readCapturedEmails(captureFile).filter((msg) => msg.to === email).map((msg) => msg.subject))
+    .toEqual(["Confirm your email for Abugida", "You already have an Abugida account"]);
 
   // 7. Open the first available lesson, learn its cards from the page, and pass its graded Test.
   const lessonItems = page.locator("main ol > li");
@@ -306,4 +306,8 @@ test("sign-up, email verification, login, lesson test, and reload persistence", 
   await page.goto("/account");
   await expect(page.getByRole("heading", { name: "Your account", level: 1 })).toBeVisible();
   await expectNoHorizontalOverflow(page, "/account");
+
+  // 10. Log out.
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expect(page.getByRole("banner").getByRole("link", { name: "Log in" })).toBeVisible();
 });

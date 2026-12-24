@@ -47,9 +47,9 @@ export default function Page() {
 
       <Section title="Email">
         <p>
-          We only email you about your account: to confirm your address when you sign up, and to reset your password
-          when you ask. No newsletters or marketing. We keep a record of when we sent each one for a day, to stop
-          anyone flooding your inbox.
+          We only email you about your account: to confirm your address when you sign up, to tell you if someone signs
+          up with it again, and to reset your password when you ask. No newsletters or marketing. We keep a record of
+          when we sent each one for a day, to stop anyone flooding your inbox.
         </p>
       </Section>
 
@@ -73,8 +73,8 @@ export default function Page() {
             R2.
           </li>
           <li>
-            <strong>Resend</strong> sends our account emails (confirming your address and resetting your password), so
-            it sees your email address and the message, and keeps a log of it for up to 30 days.
+            <strong>Resend</strong> sends our account emails, so it sees your email address and the message, and keeps
+            a log of it for up to 30 days.
           </li>
           <li>
             <strong>Google Workspace</strong> hosts our email, so it handles anything you send to us.

@@ -1,5 +1,6 @@
 // The only way to make someone an admin: bun run admin:grant <email> [--revoke]
-// The person must have signed up and verified their email first. Against production:
+// First the person signs up, verifies their email, and sets a fresh password with "Forgot your
+// password?". Against production:
 // railway run bun run admin:grant <email>
 import { and, eq } from "drizzle-orm";
 import { user } from "../src/db/schema";

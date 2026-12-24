@@ -6,12 +6,12 @@ import { eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../../db/schema.ts";
 import { type Email, sendEmail } from "../email/send.ts";
-import { resetPassword, verifyEmail } from "../email/templates.ts";
+import { existingAccount, resetPassword, verifyEmail } from "../email/templates.ts";
 import { getEmailDailyCap } from "../env.ts";
 import { elapsedMs, log } from "../log.ts";
 import { extractRequestId } from "../request-id.ts";
 import { assertSignUpTermsAccepted, stampTermsAcceptedAt, TERMS_ACCEPTED_AT_FIELD } from "./consent.ts";
-import { EMAILS_PER_HOUR, type EmailSendStore, sendLimitedEmail } from "./email-canonical.ts";
+import { EMAILS_PER_HOUR, type EmailSendKind, type EmailSendStore, sendLimitedEmail } from "./email-canonical.ts";
 import { createPostgresLoginBackoffStore, hashAccountEmail, loginBackoffPlugin } from "./login-backoff.ts";
 import { passwordPolicyPlugin } from "./password-policy.ts";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "./password-rules.ts";
@@ -52,10 +52,14 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
   // inbox across all IPs (while still delivering to the exact address typed) so nobody can flood
   // one inbox, and all inboxes together so nobody can burn the provider's quota. Runs in the
   // background so the response time never hints at whether an account exists.
-  function sendLimited(userId: string, kind: "verify" | "reset", email: Email, request?: Request) {
+  function sendLimited(userId: string, kind: EmailSendKind, email: Email, request?: Request) {
     const requestId = request ? extractRequestId(request.headers) : undefined;
     const startedAt = performance.now();
-    const caps = { inboxHourly: EMAILS_PER_HOUR, daily: getEmailDailyCap() };
+    const caps = {
+      // Everything else leaves one send free for a password reset, so a locked-out learner can get in.
+      inboxHourly: kind === "reset" ? EMAILS_PER_HOUR : EMAILS_PER_HOUR - 1,
+      daily: getEmailDailyCap(),
+    };
     void sendLimitedEmail(emailSendStore, sendEmail, userId, kind, email, caps, requestId).catch((error) =>
       log.error("Auth email delivery failed", {
         requestId,
@@ -78,9 +82,14 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       maxPasswordLength: MAX_PASSWORD_LENGTH,
       // Keep login open before verification (a banner nudges confirmation), but skip auto-sign-in
       // on sign-up so Better Auth returns a timing-equalized synthetic 200 for existing emails
-      // instead of 422 USER_ALREADY_EXISTS. Clicking the verification link still auto-signs in.
+      // instead of 422 USER_ALREADY_EXISTS.
       requireEmailVerification: false,
       autoSignIn: false,
+      // The page gives the same answer either way; only the inbox's owner learns the account exists.
+      onExistingUserSignUp: async ({ user }, request) => {
+        const url = new URL("/forgot-password", process.env.BETTER_AUTH_URL || request?.url).href;
+        sendLimited(user.id, "existing", existingAccount(user.email, url), request);
+      },
       sendResetPassword: async ({ user, url }, request) =>
         sendLimited(user.id, "reset", resetPassword(user.email, url), request),
       resetPasswordTokenExpiresIn: 60 * 60,
@@ -93,7 +102,8 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
     },
     emailVerification: {
       sendOnSignUp: true,
-      autoSignInAfterVerification: true,
+      // Following the link confirms the address; logging in still takes the password.
+      autoSignInAfterVerification: false,
       expiresIn: 24 * 60 * 60,
       sendVerificationEmail: async ({ user, url }, request) =>
         sendLimited(user.id, "verify", verifyEmail(user.email, url), request),

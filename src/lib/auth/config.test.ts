@@ -33,6 +33,7 @@ test("createAuth: nextCookies stays last in plugins and login-backoff is registe
 test("createAuth: preserves sign-up enumeration, session revocation, self-serve deletion, and DB rate limits", () => {
   assert.equal(auth.options.emailAndPassword?.requireEmailVerification, false);
   assert.equal(auth.options.emailAndPassword?.autoSignIn, false);
+  assert.equal(auth.options.emailVerification?.autoSignInAfterVerification, false);
   assert.equal(auth.options.emailAndPassword?.revokeSessionsOnPasswordReset, true);
   assert.equal(auth.options.user?.deleteUser?.enabled, true);
 

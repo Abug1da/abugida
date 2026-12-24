@@ -50,11 +50,11 @@ test("hashCanonicalEmail: produces identical SHA-256 hex for aliases and never e
 test("sendLimitedEmail: shares one hourly cap across Gmail aliases while delivering to the exact address typed", async () => {
   const counts = new Map<string, number>();
   const store: EmailSendStore = {
-    async recordIfUnderCap(emailHash, _kind, cap) {
+    async recordIfUnderCap(emailHash, _kind, caps) {
       const current = counts.get(emailHash) ?? 0;
-      if (current >= cap) return false;
+      if (current >= caps.inboxHourly) return "hourly";
       counts.set(emailHash, current + 1);
-      return true;
+      return "recorded";
     },
   };
 
@@ -68,16 +68,17 @@ test("sendLimitedEmail: shares one hourly cap across Gmail aliases while deliver
     text: "Click the link",
     html: "<p>Click the link</p>",
   });
+  const caps = { inboxHourly: EMAILS_PER_HOUR, daily: 100 };
 
   const aliases = ["a.b+1@gmail.com", "ab+2@gmail.com", "A.B+3@googlemail.com"];
   assert.equal(EMAILS_PER_HOUR, 3);
   for (const address of aliases) {
-    const sent = await sendLimitedEmail(store, deliver, "user-1", "verify", makeEmail(address));
+    const sent = await sendLimitedEmail(store, deliver, "user-1", "verify", makeEmail(address), caps);
     assert.equal(sent, true, `expected ${address} to be under the hourly cap`);
   }
 
   // 4th email to another alias of the same Gmail inbox is blocked by the shared cap.
-  const blocked = await sendLimitedEmail(store, deliver, "user-1", "reset", makeEmail("ab+4@gmail.com"));
+  const blocked = await sendLimitedEmail(store, deliver, "user-1", "reset", makeEmail("ab+4@gmail.com"), caps);
   assert.equal(blocked, false);
 
   // Delivery kept the exact addresses typed (not canonicalized).
@@ -93,7 +94,14 @@ test("sendLimitedEmail: shares one hourly cap across Gmail aliases while deliver
   }
 
   // Non-Gmail addresses with different dots stay in separate buckets.
-  assert.equal(await sendLimitedEmail(store, deliver, "u2", "verify", makeEmail("a.b@example.com")), true);
-  assert.equal(await sendLimitedEmail(store, deliver, "u3", "verify", makeEmail("ab@example.com")), true);
+  assert.equal(await sendLimitedEmail(store, deliver, "u2", "verify", makeEmail("a.b@example.com"), caps), true);
+  assert.equal(await sendLimitedEmail(store, deliver, "u3", "verify", makeEmail("ab@example.com"), caps), true);
   assert.equal(counts.size, 3);
+});
+
+test("sendLimitedEmail: delivers nothing once the daily cap is reached", async () => {
+  const store: EmailSendStore = { recordIfUnderCap: async () => "daily" };
+  const deliver = async () => assert.fail("must not deliver over the daily cap");
+  const email: Email = { to: "a@example.com", subject: "Verify", text: "", html: "" };
+  assert.equal(await sendLimitedEmail(store, deliver, "u1", "verify", email, { inboxHourly: 3, daily: 2 }), false);
 });

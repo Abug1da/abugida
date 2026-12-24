@@ -6,8 +6,16 @@ export const EMAILS_PER_HOUR = 3;
 
 export type EmailSendKind = "verify" | "reset";
 
+export interface EmailCaps {
+  /** Per canonicalized inbox, per hour. */
+  inboxHourly: number;
+  /** Across all inboxes, per rolling 24 hours. */
+  daily: number;
+}
+
 export interface EmailSendStore {
-  recordIfUnderCap(emailHash: string, kind: EmailSendKind, cap: number): Promise<boolean>;
+  /** Records the send if it fits both caps; otherwise returns the cap that stopped it. */
+  recordIfUnderCap(emailHash: string, kind: EmailSendKind, caps: EmailCaps): Promise<"recorded" | "hourly" | "daily">;
 }
 
 /**
@@ -55,13 +63,13 @@ export async function sendLimitedEmail(
   userId: string,
   kind: EmailSendKind,
   email: Email,
-  cap = EMAILS_PER_HOUR,
+  caps: EmailCaps,
   requestId?: string,
 ): Promise<boolean> {
   const emailHash = hashCanonicalEmail(email.to);
-  const allowed = await store.recordIfUnderCap(emailHash, kind, cap);
-  if (!allowed) {
-    log.warn("Auth email skipped, hourly cap reached", {
+  const result = await store.recordIfUnderCap(emailHash, kind, caps);
+  if (result !== "recorded") {
+    log.warn(`Auth email skipped, ${result} cap reached`, {
       requestId,
       route: "auth:email",
       kind,

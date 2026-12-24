@@ -7,6 +7,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../../db/schema.ts";
 import { type Email, sendEmail } from "../email/send.ts";
 import { resetPassword, verifyEmail } from "../email/templates.ts";
+import { getEmailDailyCap } from "../env.ts";
 import { elapsedMs, log } from "../log.ts";
 import { extractRequestId } from "../request-id.ts";
 import { assertSignUpTermsAccepted, stampTermsAcceptedAt, TERMS_ACCEPTED_AT_FIELD } from "./consent.ts";
@@ -28,29 +29,31 @@ export const AUTH_RATE_LIMIT_RULES = {
 export function createAuth(db: PostgresJsDatabase<typeof schema>) {
   const loginBackoffStore = createPostgresLoginBackoffStore(db);
   const emailSendStore: EmailSendStore = {
-    async recordIfUnderCap(emailHash, kind, cap) {
-      // Count and record under a per-inbox lock, so a burst of parallel requests can't all
-      // see "under the cap". The send happens after commit.
+    async recordIfUnderCap(emailHash, kind, caps) {
+      // Count and record under one lock shared by every inbox, so a burst of parallel requests
+      // can't all see "under the cap". The send happens after commit.
       return db.transaction(async (tx) => {
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${emailHash}))`);
-        const [row] = await tx.execute<{ sent: number }>(
-          sql`select count(*)::int as sent from email_send where email_hash = ${emailHash} and sent_at > now() - interval '1 hour'`,
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('email_send'))`);
+        const [row] = await tx.execute<{ inbox: number; total: number }>(
+          sql`select count(*) filter (where email_hash = ${emailHash} and sent_at > now() - interval '1 hour')::int as inbox, count(*)::int as total from email_send where sent_at > now() - interval '1 day'`,
         );
-        if (!row || row.sent >= cap) return false;
+        if (!row || row.inbox >= caps.inboxHourly) return "hourly";
+        if (row.total >= caps.daily) return "daily";
         await tx.insert(schema.emailSend).values({ emailHash, kind });
-        return true;
+        return "recorded";
       });
     },
   };
 
   // Better Auth rate-limits email-sending endpoints per IP; this also caps each canonicalized
   // inbox across all IPs (while still delivering to the exact address typed) so nobody can flood
-  // one inbox or burn the provider's daily quota. Runs in the background so the response time
-  // never hints at whether an account exists.
+  // one inbox, and all inboxes together so nobody can burn the provider's quota. Runs in the
+  // background so the response time never hints at whether an account exists.
   function sendLimited(userId: string, kind: "verify" | "reset", email: Email, request?: Request) {
     const requestId = request ? extractRequestId(request.headers) : undefined;
     const startedAt = performance.now();
-    void sendLimitedEmail(emailSendStore, sendEmail, userId, kind, email, EMAILS_PER_HOUR, requestId).catch((error) =>
+    const caps = { inboxHourly: EMAILS_PER_HOUR, daily: getEmailDailyCap() };
+    void sendLimitedEmail(emailSendStore, sendEmail, userId, kind, email, caps, requestId).catch((error) =>
       log.error("Auth email delivery failed", {
         requestId,
         route: "auth:email",

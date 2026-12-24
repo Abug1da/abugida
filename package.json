@@ -51,6 +51,12 @@
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   },
+  "browserslist": [
+    "chrome 111",
+    "edge 111",
+    "firefox 111",
+    "safari 15.4"
+  ],
   "packageManager": "bun@1.4.5",
   "ignoreScripts": [
     "sharp",

@@ -19,11 +19,12 @@ export function LearnCards({ cards }: { cards: Card[] }) {
       if (lastPress.current !== press) return;
       flushSync(() => setFailedPress(failed));
       if (!messageRef.current) return;
-      // If the message landed on the button to press again, scroll the button clear of it. A button
-      // they've scrolled away from stays where it is.
-      const { top, bottom } = button.getBoundingClientRect();
-      const covered = bottom - messageRef.current.getBoundingClientRect().top;
-      if (covered > 0 && top < window.innerHeight) window.scrollBy(0, covered + 8);
+      // If the message landed on the button to press again, scroll the button clear of it.
+      const pressed = button.getBoundingClientRect();
+      const message = messageRef.current.getBoundingClientRect();
+      if (pressed.top < message.bottom && pressed.bottom > message.top) {
+        window.scrollBy(0, pressed.bottom - message.top + 8);
+      }
     };
     new Audio(audioUrl).play().then(
       () => finish(null),

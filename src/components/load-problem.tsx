@@ -3,13 +3,25 @@
 import { buttonVariants } from "@/components/ui/button";
 import { useHydrated } from "@/lib/use-hydrated";
 
-// React takes the message out of the page when it starts, so if it's still there once everything has
-// loaded or failed, React never will: a script file got lost.
-const SHOW_IF_STUCK = `addEventListener("load", function () {
-  setTimeout(function () {
-    var message = document.getElementById("load-problem");
-    if (message) message.hidden = false;
-  }, 5000);
+// React takes the message out of the page when it starts. If it's still there once every script has
+// loaded or failed, React never will. A failed script gets a second try, often after the page's own
+// "load", so the 5 seconds start over each time a script ends, and a script on its way holds them up.
+const SHOW_IF_STUCK = `addEventListener("load", (loaded) => {
+  const message = document.getElementById("load-problem");
+  if (!message) return;
+  const ended = new WeakSet(document.scripts);
+  let timer;
+  const wait = (event) => {
+    ended.add(event.target);
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const onItsWay = [...document.scripts].some((script) => script.src && !ended.has(script));
+      if (!onItsWay) message.hidden = false;
+    }, 5000);
+  };
+  addEventListener("load", wait, true);
+  addEventListener("error", wait, true);
+  wait(loaded);
 });`;
 
 // When the connection drops while a page loads, the page can stay on screen with none of its buttons

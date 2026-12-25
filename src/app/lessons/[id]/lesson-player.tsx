@@ -19,7 +19,7 @@ import type { AnswerResult, QuestionView } from "@/lib/fidel/view";
 import { answerTest, resumeTest, startTest } from "./actions";
 import { IntroStep } from "./intro-step";
 import { LearnCards, type Card } from "./learn-cards";
-import { Quiz, type QuizRun, type QuizStart } from "./quiz";
+import { ignoreSecondClick, Quiz, type QuizRun, type QuizStart } from "./quiz";
 
 export type PracticeQuestion = { view: QuestionView; answerIndex: number };
 type StartedTest = {
@@ -281,7 +281,8 @@ export function LessonPlayer(props: {
           <div>
             <Button
               type="button"
-              onClick={() => {
+              onClick={(event) => {
+                ignoreSecondClick(event);
                 const next = getNextLessonStep("learn", hasIntro);
                 if (next) selectStep(next);
               }}
@@ -300,6 +301,7 @@ export function LessonPlayer(props: {
         <div hidden={step !== "practice"}>
           <Quiz
             key={`practice-${practiceRun}`}
+            hidden={step !== "practice"}
             start={() => Promise.resolve(makePracticeRun(props.practice))}
             finishedLabel="Practice again"
             onFinished={() => setPracticeUnfinished(false)}

@@ -1,7 +1,7 @@
 "use client";
 
 import { unstable_isUnrecognizedActionError, useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -41,7 +41,7 @@ function errorState(error: unknown): State {
  * Drops the second click of a double click (or double tap) on `first`. The page changes under the pointer
  * after the first one, so the second could press a button the learner hasn't seen yet.
  */
-function ignoreSecondClick(first: MouseEvent) {
+export function ignoreSecondClick(first: MouseEvent) {
   if (first.detail === 0) return; // a key press: it also makes a click, but one with no click count
   const button = first.currentTarget.getBoundingClientRect(); // where it was before the page changed
   const drift = 8;
@@ -73,6 +73,7 @@ export function Quiz(props: {
   onFinished?: () => void;
   onRestart: () => void;
   onRetry?: () => void;
+  hidden?: boolean;
 }) {
   const router = useRouter();
   const [state, setState] = useState<State>({ kind: "loading" });
@@ -99,6 +100,14 @@ export function Quiz(props: {
       live = false;
     };
   }, []);
+
+  // A small screen can still be scrolled down from before, to the end of Learn or to "Next". Scroll up when
+  // that cuts off the top of what's new: a question, the result, or the question a learner comes back to.
+  const question = state.kind === "asking" ? state.question : null;
+  useLayoutEffect(() => {
+    const shown = focusRef.current;
+    if (shown && shown.getBoundingClientRect().top < 0) shown.scrollIntoView();
+  }, [question, props.hidden]);
 
   if (state.kind === "loading") return <p className="text-muted-foreground">Loading…</p>;
   if (state.kind === "error")
@@ -191,7 +200,7 @@ export function Quiz(props: {
         tabIndex={-1}
         role="group"
         aria-labelledby={`${id}-instruction ${id}-prompt`}
-        className="flex flex-col gap-5 outline-none"
+        className="flex scroll-mt-2 flex-col gap-5 outline-none"
       >
         <div className="flex items-baseline justify-between gap-4">
           <p id={`${id}-instruction`} className="font-medium">

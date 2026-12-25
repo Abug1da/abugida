@@ -62,6 +62,14 @@ export function ignoreSecondClick(first: MouseEvent) {
   );
 }
 
+/**
+ * Scrolls up to a question or result when its top is off screen: a small screen can still be scrolled down
+ * from before, to the end of Learn or to "Next".
+ */
+function showTop(element: HTMLElement | null) {
+  if (element && element.getBoundingClientRect().top < 0) element.scrollIntoView();
+}
+
 type QuizDone = { passed: boolean; nextLessonId: string | null };
 
 /** Shared by Practice (answers checked in the browser) and the Test (answers checked by the server). */
@@ -101,13 +109,8 @@ export function Quiz(props: {
     };
   }, []);
 
-  // A small screen can still be scrolled down from before, to the end of Learn or to "Next". Scroll up when
-  // that cuts off the top of what's new: a question, the result, or the question a learner comes back to.
-  const question = state.kind === "asking" ? state.question : null;
-  useLayoutEffect(() => {
-    const shown = focusRef.current;
-    if (shown && shown.getBoundingClientRect().top < 0) shown.scrollIntoView();
-  }, [question, props.hidden]);
+  // For the first question, and the one a learner comes back to. `advance` does it for the rest.
+  useLayoutEffect(() => showTop(focusRef.current), [state.kind, props.hidden]);
 
   if (state.kind === "loading") return <p className="text-muted-foreground">Loading…</p>;
   if (state.kind === "error")
@@ -188,8 +191,8 @@ export function Quiz(props: {
         props.onFinished?.();
       } else if (r.next) setState({ kind: "asking", run: s.run, question: r.next.question, remaining: r.next.remaining });
     });
-    // A keyboard press has no click count. Only then may the page scroll to show the question.
-    focusRef.current?.focus({ preventScroll: event.detail > 0 });
+    focusRef.current?.focus({ preventScroll: true });
+    showTop(focusRef.current);
   };
 
   return (

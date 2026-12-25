@@ -3,17 +3,14 @@
 import { buttonVariants } from "@/components/ui/button";
 import { useHydrated } from "@/lib/use-hydrated";
 
-// React takes the message out of the page when it starts, so if it's still there once loading has
-// ended, React never will: a script file got lost. A page whose own text was cut off never gets to
-// "load"; the text is small, so after 30 seconds the rest isn't coming.
-const SHOW_IF_STUCK = `(function () {
-  function show() {
+// React takes the message out of the page when it starts, so if it's still there once everything has
+// loaded or failed, React never will: a script file got lost.
+const SHOW_IF_STUCK = `addEventListener("load", function () {
+  setTimeout(function () {
     var message = document.getElementById("load-problem");
     if (message) message.hidden = false;
-  }
-  addEventListener("load", function () { setTimeout(show, 5000); });
-  setTimeout(function () { if (document.readyState === "loading") show(); }, 30000);
-})();`;
+  }, 5000);
+});`;
 
 // When the connection drops while a page loads, the page can stay on screen with none of its buttons
 // working. Nothing in the app's own files can say so, because they are what's missing.

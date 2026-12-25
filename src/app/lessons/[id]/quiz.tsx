@@ -1,7 +1,7 @@
 "use client";
 
 import { unstable_isUnrecognizedActionError, useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -41,7 +41,7 @@ function errorState(error: unknown): State {
  * Drops the second click of a double click (or double tap) on `first`. The page changes under the pointer
  * after the first one, so the second could press a button the learner hasn't seen yet.
  */
-function ignoreSecondClick(first: MouseEvent) {
+export function ignoreSecondClick(first: MouseEvent) {
   if (first.detail === 0) return; // a key press: it also makes a click, but one with no click count
   const button = first.currentTarget.getBoundingClientRect(); // where it was before the page changed
   const drift = 8;
@@ -62,6 +62,14 @@ function ignoreSecondClick(first: MouseEvent) {
   );
 }
 
+/**
+ * Scrolls up to a question or result when its top is off screen: a small screen can still be scrolled down
+ * from before, to the end of Learn or to "Next".
+ */
+function showTop(element: HTMLElement | null) {
+  if (element && element.getBoundingClientRect().top < 0) element.scrollIntoView();
+}
+
 type QuizDone = { passed: boolean; nextLessonId: string | null };
 
 /** Shared by Practice (answers checked in the browser) and the Test (answers checked by the server). */
@@ -73,6 +81,7 @@ export function Quiz(props: {
   onFinished?: () => void;
   onRestart: () => void;
   onRetry?: () => void;
+  hidden?: boolean;
 }) {
   const router = useRouter();
   const [state, setState] = useState<State>({ kind: "loading" });
@@ -99,6 +108,9 @@ export function Quiz(props: {
       live = false;
     };
   }, []);
+
+  // For the first question, and the one a learner comes back to. `advance` does it for the rest.
+  useLayoutEffect(() => showTop(focusRef.current), [state.kind, props.hidden]);
 
   if (state.kind === "loading") return <p className="text-muted-foreground">Loading…</p>;
   if (state.kind === "error")
@@ -179,8 +191,8 @@ export function Quiz(props: {
         props.onFinished?.();
       } else if (r.next) setState({ kind: "asking", run: s.run, question: r.next.question, remaining: r.next.remaining });
     });
-    // A keyboard press has no click count. Only then may the page scroll to show the question.
-    focusRef.current?.focus({ preventScroll: event.detail > 0 });
+    focusRef.current?.focus({ preventScroll: true });
+    showTop(focusRef.current);
   };
 
   return (
@@ -191,7 +203,7 @@ export function Quiz(props: {
         tabIndex={-1}
         role="group"
         aria-labelledby={`${id}-instruction ${id}-prompt`}
-        className="flex flex-col gap-5 outline-none"
+        className="flex scroll-mt-2 flex-col gap-5 outline-none"
       >
         <div className="flex items-baseline justify-between gap-4">
           <p id={`${id}-instruction`} className="font-medium">

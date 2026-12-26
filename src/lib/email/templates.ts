@@ -8,11 +8,13 @@ const escape = (s: string) =>
 
 function render(to: string, subject: string, lines: string[], action: { label: string; url: string }, footer: string): Email {
   const text = [...lines, "", `${action.label}: ${action.url}`, "", footer, "", "— Abugida (theabugida.org)"].join("\n");
+  // Yahoo and AOL ignore word-break, so the long link also gets places to break.
+  const breakableUrl = (action.url.match(/.{1,20}/g) ?? []).map(escape).join("<wbr>");
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(subject)}</title></head>
 <body style="font-family:system-ui,sans-serif;line-height:1.5;color:#2b2420;max-width:480px;margin:0 auto;padding:24px">
 ${lines.map((l) => `<p>${escape(l)}</p>`).join("\n")}
 <p><a href="${escape(action.url)}" style="display:inline-block;background:#2f5d46;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">${escape(action.label)}</a></p>
-<p style="font-size:14px;color:#6b625b">Or paste this link into your browser:<br>${escape(action.url)}</p>
+<p style="font-size:14px;color:#6b625b">Or paste this link into your browser:<br><span style="word-break:break-all">${breakableUrl}</span></p>
 <p style="font-size:14px;color:#6b625b">${escape(footer)}</p>
 <p style="font-size:14px;color:#6b625b">Abugida · theabugida.org</p>
 </body></html>`;

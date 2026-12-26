@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PASS_SCORE_PERCENT } from "@/lib/fidel/engine";
+import type { LearnRow } from "@/lib/fidel/learn";
 import { LearnerError } from "@/lib/fidel/quiz-error";
 import {
   getInitialLessonStep,
@@ -19,9 +20,10 @@ import type { AnswerResult, QuestionView } from "@/lib/fidel/view";
 import { useHydrated } from "@/lib/use-hydrated";
 import { answerTest, resumeTest, startTest } from "./actions";
 import { IntroStep } from "./intro-step";
-import { LearnCards, type Card } from "./learn-cards";
+import { LearnCards } from "./learn-cards";
 import { loadPractice, savePractice, type PracticePlace, type PracticeQuestion, type PracticeState } from "./practice-place";
 import { ignoreSecondClick, Quiz, type QuizRun, type QuizStart } from "./quiz";
+import { SoundKey } from "./sound-key";
 
 type StartedTest = {
   sessionId: string;
@@ -41,7 +43,7 @@ export function LessonPlayer(props: {
   lessonId: string;
   lessonTitle: string;
   intro: LessonIntro | null;
-  cards: Card[];
+  rows: LearnRow[];
   practice: PracticeQuestion[];
   practicePlace: PracticePlace | null; // null keeps nothing
   preview: boolean;
@@ -301,8 +303,14 @@ export function LessonPlayer(props: {
       )}
 
       {step === "learn" && (
-        <div className="flex flex-col gap-4">
-          <LearnCards cards={props.cards} />
+        <div className="flex flex-col gap-6">
+          {props.rows.some((r) => r.family) && (
+            <p className="max-w-reading text-muted-foreground">
+              Each row is one consonant with different vowels, and it&apos;s named after its first letter.
+            </p>
+          )}
+          <SoundKey rows={props.rows} />
+          <LearnCards rows={props.rows} />
           <div>
             <Button
               type="button"

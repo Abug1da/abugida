@@ -27,6 +27,14 @@ export const AUTH_RATE_LIMIT_RULES = {
   "/sign-up/email": { window: 15 * 60, max: 5 },
 } as const;
 
+// One Wi-Fi is one IP address, so a class signing up together shares these. Only with the bot check
+// on, which is what stops scripts then.
+const BOT_CHECKED_RATE_LIMIT_RULES = {
+  ...AUTH_RATE_LIMIT_RULES,
+  "/sign-in/email": { window: 60, max: 40 },
+  "/sign-up/email": { window: 15 * 60, max: 40 },
+};
+
 // The longest address email can be delivered to (RFC 5321).
 const MAX_EMAIL_LENGTH = 254;
 
@@ -130,7 +138,7 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
     // failed-login backoff across IPs is enforced by loginBackoffPlugin below.
     rateLimit: {
       storage: "database",
-      customRules: AUTH_RATE_LIMIT_RULES,
+      customRules: turnstile ? BOT_CHECKED_RATE_LIMIT_RULES : AUTH_RATE_LIMIT_RULES,
     },
     // It only edits the name and picture, which accounts don't have.
     disabledPaths: ["/update-user"],

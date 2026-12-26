@@ -12,7 +12,7 @@ import { getEmailDailyCap, getTurnstileKeys } from "../env.ts";
 import { elapsedMs, log } from "../log.ts";
 import { extractRequestId } from "../request-id.ts";
 import { assertSignUpTermsAccepted, stampTermsAcceptedAt, TERMS_ACCEPTED_AT_FIELD } from "./consent.ts";
-import { EMAILS_PER_HOUR, type EmailSendKind, type EmailSendStore, sendLimitedEmail } from "./email-canonical.ts";
+import { emailCaps, type EmailSendKind, type EmailSendStore, sendLimitedEmail } from "./email-canonical.ts";
 import { createPostgresLoginBackoffStore, hashAccountEmail, loginBackoffPlugin } from "./login-backoff.ts";
 import { passwordPolicyPlugin } from "./password-policy.ts";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "./password-rules.ts";
@@ -57,11 +57,7 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
   function sendLimited(userId: string, kind: EmailSendKind, email: Email, request?: Request) {
     const requestId = request ? extractRequestId(request.headers) : undefined;
     const startedAt = performance.now();
-    const caps = {
-      // Everything else leaves one send free for a password reset, so a locked-out learner can get in.
-      inboxHourly: kind === "reset" ? EMAILS_PER_HOUR : EMAILS_PER_HOUR - 1,
-      daily: getEmailDailyCap(),
-    };
+    const caps = emailCaps(kind, getEmailDailyCap());
     void sendLimitedEmail(emailSendStore, sendEmail, userId, kind, email, caps, requestId).catch((error) =>
       log.error("Auth email delivery failed", {
         requestId,

@@ -8,8 +8,8 @@ export type PracticeState = {
   firstTries: number;
 };
 /**
- * Where the browser keeps it, one per learner and lesson. `letters` is what the lesson teaches: once that is
- * edited, the questions kept from before no longer fit and are dropped.
+ * Where the browser keeps it, one per learner and lesson. `letters` is every letter Practice can ask about and
+ * its sound: once one is edited, the questions kept from before no longer fit and are dropped.
  */
 export type PracticePlace = { key: string; letters: string };
 

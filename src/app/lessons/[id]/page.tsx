@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { earlierPublished } from "@/lib/fidel/content";
 import { getViewer, lessonAccess, loadOpenTestSession, loadProgress } from "@/lib/fidel/data";
 import { createSession } from "@/lib/fidel/engine";
 import { resolveLessonIntro } from "@/lib/fidel/steps";
@@ -45,7 +46,10 @@ export default async function Page({ params }: PageProps<"/lessons/[id]">) {
     return c ? [{ fidel: c.id, romanization: c.romanization, audioUrl: c.audioUrl }] : [];
   });
 
-  const letters = lesson.characterIds.map((cid) => `${cid}${content.characters[cid]?.romanization}`).join(" ");
+  // Practice asks about earlier lessons' letters too.
+  const letters = earlierPublished(content, lesson)
+    .flatMap((l) => l.characterIds.map((cid) => `${cid}${content.characters[cid]?.romanization}`))
+    .join(" ");
 
   const intro = resolveLessonIntro(lesson);
 

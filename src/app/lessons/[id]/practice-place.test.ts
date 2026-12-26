@@ -38,7 +38,7 @@ test("practice place: comes back as it was left, until it's forgotten", () => {
   assert.equal(loadPractice(place), null);
 });
 
-test("practice place: dropped once the lesson's letters or sounds were edited", () => {
+test("practice place: dropped once a letter or sound it can ask about was edited", () => {
   memory();
   savePractice(place, state);
   assert.equal(loadPractice({ ...place, letters: "ሀhā ለlä" }), null);

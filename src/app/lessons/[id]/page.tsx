@@ -4,7 +4,8 @@ import { getViewer, lessonAccess, loadOpenTestSession, loadProgress } from "@/li
 import { createSession } from "@/lib/fidel/engine";
 import { resolveLessonIntro } from "@/lib/fidel/steps";
 import { romanizationsFor, toView } from "@/lib/fidel/view";
-import { LessonPlayer, type PracticeQuestion } from "./lesson-player";
+import { LessonPlayer } from "./lesson-player";
+import type { PracticeQuestion } from "./practice-place";
 
 export const metadata: Metadata = { title: "Lesson" };
 
@@ -44,6 +45,8 @@ export default async function Page({ params }: PageProps<"/lessons/[id]">) {
     return c ? [{ fidel: c.id, romanization: c.romanization, audioUrl: c.audioUrl }] : [];
   });
 
+  const letters = lesson.characterIds.map((cid) => `${cid}${content.characters[cid]?.romanization}`).join(" ");
+
   const intro = resolveLessonIntro(lesson);
 
   return (
@@ -63,6 +66,7 @@ export default async function Page({ params }: PageProps<"/lessons/[id]">) {
         intro={intro}
         cards={cards}
         practice={practice}
+        practicePlace={access.status === "preview" ? null : { key: `practice:${viewer.id}:${lesson.id}`, letters }}
         preview={access.status === "preview"}
         alreadyComplete={access.status === "complete"}
         hasOpenTest={hasOpenTest}

@@ -16,12 +16,13 @@ import {
   type LessonStep,
 } from "@/lib/fidel/steps";
 import type { AnswerResult, QuestionView } from "@/lib/fidel/view";
+import { useHydrated } from "@/lib/use-hydrated";
 import { answerTest, resumeTest, startTest } from "./actions";
 import { IntroStep } from "./intro-step";
 import { LearnCards, type Card } from "./learn-cards";
+import { loadPractice, savePractice, type PracticePlace, type PracticeQuestion, type PracticeState } from "./practice-place";
 import { ignoreSecondClick, Quiz, type QuizRun, type QuizStart } from "./quiz";
 
-export type PracticeQuestion = { view: QuestionView; answerIndex: number };
 type StartedTest = {
   sessionId: string;
   step: number;
@@ -34,13 +35,15 @@ type TestMode =
   | { kind: "start"; replaceToken?: string };
 
 // Lessons with an intro video start at Intro; lessons without one start at Learn.
-// Resuming an unfinished Test for this lesson always lands directly on Test.
+// Resuming an unfinished Test for this lesson always lands directly on Test, and otherwise Practice left
+// unfinished in this browser lands on Practice, until the lesson is passed.
 export function LessonPlayer(props: {
   lessonId: string;
   lessonTitle: string;
   intro: LessonIntro | null;
   cards: Card[];
   practice: PracticeQuestion[];
+  practicePlace: PracticePlace | null; // null keeps nothing
   preview: boolean;
   alreadyComplete: boolean;
   hasOpenTest: boolean;
@@ -55,9 +58,17 @@ export function LessonPlayer(props: {
   const steps = getLessonSteps(hasIntro);
   const resumeOpenTest = props.hasOpenTest && !props.preview;
 
-  const [step, setStep] = useState<LessonStep>(() =>
+  const [initialStep] = useState<LessonStep>(() =>
     getInitialLessonStep({ hasIntro, hasOpenTest: props.hasOpenTest, preview: props.preview }),
   );
+  // Only the browser knows about unfinished Practice, so the server's HTML and the first render, which has
+  // to match it, show `initialStep`.
+  const hydrated = useHydrated();
+  const [backToPractice] = useState(
+    () => initialStep !== "test" && !props.alreadyComplete && loadPractice(props.practicePlace) !== null,
+  );
+  const [chosenStep, setStep] = useState<LessonStep | null>(null);
+  const step = chosenStep ?? (hydrated && backToPractice ? "practice" : initialStep);
   const [testMode, setTestMode] = useState<TestMode>(
     resumeOpenTest ? { kind: "resume" } : { kind: "ready" },
   );
@@ -65,7 +76,8 @@ export function LessonPlayer(props: {
   const [practiceRun, setPracticeRun] = useState(0); // the same for Practice
   // From opening Practice until its result: it stays mounted on the other steps, so a learner who looks
   // a letter up in Learn comes back to the same question.
-  const [practiceUnfinished, setPracticeUnfinished] = useState(false);
+  const [practiceUnfinished, setPracticeUnfinished] = useState(backToPractice);
+  const [resumedPractice, setResumedPractice] = useState(false);
   const [resumedMidTest, setResumedMidTest] = useState(false);
   const activeSessionId = useRef<string | null>(null);
   const pendingRestartSessionId = useRef<string | null>(null);
@@ -247,6 +259,19 @@ export function LessonPlayer(props: {
     });
   };
 
+  const startPractice = async (): Promise<QuizStart> => {
+    const saved = loadPractice(props.practicePlace);
+    setResumedPractice(saved !== null);
+    const fresh = { queue: props.practice.map((q) => ({ ...q, retry: false })), right: 0, firstTries: 0 };
+    return makePracticeRun(saved ?? fresh, (state) => savePractice(props.practicePlace, state));
+  };
+
+  const restartPractice = () => {
+    savePractice(props.practicePlace, null);
+    setPracticeUnfinished(true);
+    setPracticeRun((r) => r + 1);
+  };
+
   return (
     <div className="flex flex-col gap-6">
       <nav className="flex flex-wrap gap-2" aria-label="Lesson steps">
@@ -297,18 +322,16 @@ export function LessonPlayer(props: {
         <p className="text-muted-foreground">This draft can&apos;t make practice questions yet: it needs more characters, or more distinct sounds.</p>
       )}
 
-      {(step === "practice" || practiceUnfinished) && props.practice.length > 0 && (
+      {(step === "practice" || (hydrated && practiceUnfinished)) && props.practice.length > 0 && (
         <div hidden={step !== "practice"}>
           <Quiz
             key={`practice-${practiceRun}`}
             hidden={step !== "practice"}
-            start={() => Promise.resolve(makePracticeRun(props.practice))}
+            start={startPractice}
+            intro={resumedPractice && <PickedUp onStartOver={restartPractice} />}
             finishedLabel="Practice again"
             onFinished={() => setPracticeUnfinished(false)}
-            onRestart={() => {
-              setPracticeUnfinished(true);
-              setPracticeRun((r) => r + 1);
-            }}
+            onRestart={restartPractice}
             extra={() => (
               <Button variant="outline" onClick={() => beginTest()}>
                 Take the test
@@ -357,14 +380,7 @@ export function LessonPlayer(props: {
                     : `Score ${PASS_SCORE_PERCENT}% or more to unlock the next lesson.`}{" "}
                   Only your first answer to each question counts.
                 </p>
-                {resumedMidTest && (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                    <span className="font-medium text-primary">Picked up where you left off.</span>
-                    <Button variant="ghost" size="sm" onClick={startOver}>
-                      Start over
-                    </Button>
-                  </div>
-                )}
+                {resumedMidTest && <PickedUp onStartOver={startOver} />}
               </div>
             }
             finishedLabel="Take the test again"
@@ -388,13 +404,26 @@ export function LessonPlayer(props: {
   );
 }
 
-/** Practice mirrors the engine's rule in the browser: a missed question comes back once at the end. */
-function makePracticeRun(questions: PracticeQuestion[]): QuizRun {
-  const queue = questions.map((q) => ({ ...q, retry: false }));
+function PickedUp({ onStartOver }: { onStartOver: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <span className="font-medium text-primary">Picked up where you left off.</span>
+      <Button variant="ghost" size="sm" onClick={onStartOver}>
+        Start over
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * Practice mirrors the engine's rule in the browser: a missed question comes back once at the end.
+ * `save` gets what is left after each answer, and null after the last one.
+ */
+function makePracticeRun(from: PracticeState, save: (state: PracticeState | null) => void): QuizRun {
+  const queue = [...from.queue];
   const first = queue[0];
   if (!first) throw new Error("Practice session has no questions.");
-  let right = 0;
-  let firstTries = 0;
+  let { right, firstTries } = from;
   return {
     question: first.view,
     remaining: queue.length,
@@ -409,6 +438,7 @@ function makePracticeRun(questions: PracticeQuestion[]): QuizRun {
       if (!correct && !q.retry) queue.push({ ...q, retry: true });
       const base = { correct, correctIndex: q.answerIndex };
       const next = queue[0];
+      save(next ? { queue, right, firstTries } : null);
       if (next) return { ...base, next: { question: next.view, remaining: queue.length } };
       return { ...base, done: { score: right / firstTries, passed: true, nextLessonId: null } };
     },

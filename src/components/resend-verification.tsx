@@ -6,7 +6,6 @@ import { authClient } from "@/lib/auth/client";
 
 export function ResendVerification({ email }: { email: string }) {
   const [message, setMessage] = useState<string>();
-  const [sent, setSent] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [pending, startTransition] = useTransition();
 
@@ -25,7 +24,7 @@ export function ResendVerification({ email }: { email: string }) {
           <Button
             variant="outline"
             size="sm"
-            disabled={pending || sent}
+            disabled={pending}
             onClick={() =>
               startTransition(async () => {
                 try {
@@ -37,8 +36,13 @@ export function ResendVerification({ email }: { email: string }) {
                     setMessage("Your email is already confirmed.");
                     return;
                   }
-                  setSent(!error);
-                  setMessage(error ? "Couldn't send. Try again in a few minutes." : "Sent. Check your inbox.");
+                  // Not "Sent": an email limit may have stopped it. The server doesn't say, because addresses that
+                  // share an inbox share the limit, so the answer could show that someone else has an account.
+                  setMessage(
+                    error
+                      ? "Couldn't send. Try again in a few minutes."
+                      : "Check your inbox and spam folder. If nothing comes in a few minutes, try again in an hour.",
+                  );
                 } catch {
                   setMessage("Couldn't reach the server.");
                 }

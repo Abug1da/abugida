@@ -1,7 +1,7 @@
 "use client";
 
 import { unstable_isUnrecognizedActionError, useRouter } from "next/navigation";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -21,7 +21,17 @@ export type QuizStart = QuizRun | { done: TestDone };
 type State =
   | { kind: "loading" }
   | { kind: "error"; message: string; signedOut: boolean; reload?: boolean }
-  | { kind: "asking"; run: QuizRun; question: QuestionView; remaining: number; picked?: number; result?: AnswerResult; busy?: boolean }
+  | {
+      kind: "asking";
+      run: QuizRun;
+      question: QuestionView;
+      remaining: number;
+      picked?: number;
+      result?: AnswerResult;
+      busy?: boolean;
+      /** Answered from the keyboard, so focus goes to "Next" with the result. */
+      focusNext?: boolean;
+    }
   | { kind: "done"; score: number; passed: boolean; graded: boolean; nextLessonId: string | null };
 
 function errorState(error: unknown): State {
@@ -90,6 +100,9 @@ export function Quiz(props: {
   const answering = useRef(false);
   // The question, or the result once the quiz is done: where `advance` moves focus.
   const focusRef = useRef<HTMLDivElement>(null);
+  const quizRef = useRef<HTMLDivElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
   const id = useId();
   // Start exactly once per mount: for the Test, starting creates a server session, so a parent
   // re-render must never start another. (Restart remounts the quiz with a new key.)
@@ -168,16 +181,33 @@ export function Quiz(props: {
   }
 
   const s = state;
-  const choose = async (i: number) => {
+  const choose = async (i: number, byKeyboard: boolean) => {
     if (answering.current || s.result) return;
     answering.current = true;
     setState({ ...s, picked: i, busy: true });
     try {
       const result = await s.run.answer(i);
-      setState({ ...s, picked: i, result, busy: false });
+      // The chosen button is disabled by now, and focus went with it. Leave focus alone if the learner has
+      // since moved it to something outside the quiz.
+      const active = document.activeElement;
+      const focusNext = byKeyboard && (!active || active === document.body || !!quizRef.current?.contains(active));
+      flushSync(() => setState({ ...s, picked: i, result, busy: false, focusNext }));
+      if (focusNext) {
+        nextRef.current?.focus({ preventScroll: true });
+        resultRef.current?.scrollIntoView({ block: "nearest" });
+      }
     } catch (e) {
       setState(errorState(e));
     }
+  };
+  // Only while focus is in the quiz: a single-key shortcut that works on the whole page is easy to set off
+  // by accident, for example with speech input (WCAG 2.1.4).
+  const pickByNumber = (event: KeyboardEvent) => {
+    if (answering.current || event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
+    const i = s.question.options.findIndex((_, n) => event.key === String(n + 1));
+    if (i === -1) return;
+    event.preventDefault();
+    void choose(i, true);
   };
   const advance = (event: MouseEvent) => {
     const r = s.result!;
@@ -196,7 +226,7 @@ export function Quiz(props: {
   };
 
   return (
-    <div className="flex max-w-reading flex-col gap-5">
+    <div ref={quizRef} onKeyDown={pickByNumber} className="group/quiz flex max-w-reading flex-col gap-5">
       {props.intro}
       <div
         ref={focusRef}
@@ -231,8 +261,8 @@ export function Quiz(props: {
               key={i}
               variant="outline"
               disabled={!!s.busy || !!s.result}
-              onClick={() => {
-                void choose(i);
+              onClick={(event) => {
+                void choose(i, event.detail === 0); // a key press makes a click with no click count
               }}
               lang={s.question.optionsAreFidel ? "am" : undefined}
               className={cn(
@@ -247,27 +277,48 @@ export function Quiz(props: {
           );
         })}
       </div>
-      <div className="flex min-h-11 items-center justify-between gap-4" aria-live="polite">
-        {s.result && (
-          <>
-            {s.result.correct ? (
-              <span className="text-primary">Correct</span>
-            ) : (
-              <span className="text-destructive">
-                Not quite. It&apos;s{" "}
-                <span
-                  lang={s.question.optionsAreFidel ? "am" : undefined}
-                  translate="no"
-                  className={cn("font-medium text-foreground", s.question.optionsAreFidel && "font-ethiopic text-2xl")}
-                >
-                  {s.question.options[s.result.correctIndex]}
-                </span>
-                .
-              </span>
-            )}
-            <Button onClick={advance}>{s.result.done ? "See result" : "Next"}</Button>
-          </>
+      <div ref={resultRef} className="flex scroll-my-2 items-center">
+        {/* Shown only while the keys work, and only with a mouse or trackpad, where there's likely a keyboard. */}
+        {!s.busy && !s.result && (
+          <p className="hidden text-sm text-muted-foreground pointer-fine:group-focus-within/quiz:block">
+            {`Press 1 to ${s.question.options.length} to pick an answer.`}
+          </p>
         )}
+        {/* When focus moves to "Next", its description says the result. Saying it here too would repeat it. */}
+        <div className="flex min-h-11 flex-1 items-center justify-between gap-4" aria-live={s.focusNext ? "off" : "polite"}>
+          {s.result && (
+            <>
+              {s.result.correct ? (
+                <span id={`${id}-result`} className="text-primary">
+                  Correct
+                </span>
+              ) : (
+                <span id={`${id}-result`} className="text-destructive">
+                  Not quite. It&apos;s{" "}
+                  <span
+                    lang={s.question.optionsAreFidel ? "am" : undefined}
+                    translate="no"
+                    className={cn("font-medium text-foreground", s.question.optionsAreFidel && "font-ethiopic text-2xl")}
+                  >
+                    {s.question.options[s.result.correctIndex]}
+                  </span>
+                  .
+                </span>
+              )}
+              <Button
+                ref={nextRef}
+                aria-describedby={s.focusNext ? `${id}-result` : undefined}
+                onKeyDown={(event) => {
+                  // Still held down from answering: only a new press goes on, or the result would flash past.
+                  if (event.key === "Enter" && event.repeat) event.preventDefault();
+                }}
+                onClick={advance}
+              >
+                {s.result.done ? "See result" : "Next"}
+              </Button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

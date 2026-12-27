@@ -268,8 +268,9 @@ export function Quiz(props: {
               className={cn(
                 "h-16 text-2xl",
                 s.question.optionsAreFidel && "font-ethiopic text-5xl",
-                isRight && "border-primary bg-primary/10",
-                isWrongPick && "border-destructive bg-destructive/10",
+                // Said again for dark, or the outline button's own dark border and background would win.
+                isRight && "border-primary bg-primary/10 dark:border-primary dark:bg-primary/10",
+                isWrongPick && "border-destructive bg-destructive/10 dark:border-destructive dark:bg-destructive/10",
               )}
             >
               {label}

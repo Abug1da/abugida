@@ -98,3 +98,20 @@ test("createAuth: with Turnstile keys, requests without a token are refused and 
   assert.deepEqual(customRules["/sign-up/email"], { window: 15 * 60, max: 40 });
   assert.deepEqual(customRules["/request-password-reset"], { window: 15 * 60, max: 3 });
 });
+
+test("createAuth: Better Auth logs through our logger", async (t) => {
+  const lines: unknown[] = [];
+  for (const method of ["log", "warn", "error"] as const) {
+    t.mock.method(console, method, (...args: unknown[]) => void lines.push(...args));
+  }
+
+  const res = await auth.handler(
+    new Request("http://localhost:3000/api/auth/verify-email?token=x&callbackURL=https://example.com/?to=learner@example.com"),
+  );
+  assert.equal(res.status, 403);
+  assert.equal(lines.length, 1);
+  const line = JSON.parse(String(lines[0])) as Record<string, unknown>;
+  assert.equal(line.level, "error");
+  assert.equal(line.message, "Better Auth");
+  assert.equal(line.detail, "Invalid callbackURL: https://example.com/?to=[REDACTED_EMAIL]");
+});

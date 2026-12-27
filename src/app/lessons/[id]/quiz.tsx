@@ -188,7 +188,7 @@ export function Quiz(props: {
     try {
       const result = await s.run.answer(i);
       // The chosen button is disabled by now, and focus went with it. Leave focus alone if the learner has
-      // since moved it out of the quiz.
+      // since moved it to something outside the quiz.
       const active = document.activeElement;
       const focusNext = byKeyboard && (!active || active === document.body || !!quizRef.current?.contains(active));
       flushSync(() => setState({ ...s, picked: i, result, busy: false, focusNext }));
@@ -203,7 +203,7 @@ export function Quiz(props: {
   // Only while focus is in the quiz: a single-key shortcut that works on the whole page is easy to set off
   // by accident, for example with speech input (WCAG 2.1.4).
   const pickByNumber = (event: KeyboardEvent) => {
-    if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
+    if (answering.current || event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
     const i = s.question.options.findIndex((_, n) => event.key === String(n + 1));
     if (i === -1) return;
     event.preventDefault();
@@ -279,7 +279,7 @@ export function Quiz(props: {
       </div>
       <div ref={resultRef} className="flex scroll-my-2 items-center">
         {/* Shown only while the keys work, and only with a mouse or trackpad, where there's likely a keyboard. */}
-        {!s.result && (
+        {!s.busy && !s.result && (
           <p className="hidden text-sm text-muted-foreground pointer-fine:group-focus-within/quiz:block">
             {`Press 1 to ${s.question.options.length} to pick an answer.`}
           </p>

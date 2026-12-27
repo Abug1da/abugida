@@ -42,7 +42,7 @@ export function ForgotPasswordForm({ turnstileSiteKey }: { turnstileSiteKey?: st
         setSentTo(email);
       } catch {
         setError("Couldn't reach the server. Check your connection and try again.");
-        turnstile.reset();
+        turnstile.renew();
       }
     });
   }

@@ -57,7 +57,7 @@ export function AuthForm({ mode, turnstileSiteKey }: { mode: "login" | "signup";
         }
       } catch {
         setError("Couldn't reach the server. Check your connection and try again.");
-        turnstile.reset();
+        turnstile.renew();
         return;
       }
       if (signup) {

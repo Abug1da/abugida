@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { Email } from "../email/send.ts";
 import {
   canonicalizeEmail,
+  emailCaps,
   EMAILS_PER_HOUR,
   type EmailSendStore,
   hashCanonicalEmail,
@@ -97,6 +98,14 @@ test("sendLimitedEmail: shares one hourly cap across Gmail aliases while deliver
   assert.equal(await sendLimitedEmail(store, deliver, "u2", "verify", makeEmail("a.b@example.com"), caps), true);
   assert.equal(await sendLimitedEmail(store, deliver, "u3", "verify", makeEmail("ab@example.com"), caps), true);
   assert.equal(counts.size, 3);
+});
+
+test("emailCaps: sign-up emails stop before the caps, so a password reset still goes out, even with a low daily cap", () => {
+  assert.deepEqual(emailCaps("reset", 90), { inboxHourly: 3, daily: 90 });
+  for (const kind of ["verify", "existing"] as const) {
+    assert.deepEqual(emailCaps(kind, 90), { inboxHourly: 2, daily: 72 });
+    assert.deepEqual([5, 2, 1, 0].map((cap) => emailCaps(kind, cap).daily), [4, 1, 0, 0]);
+  }
 });
 
 test("sendLimitedEmail: delivers nothing once the daily cap is reached", async () => {

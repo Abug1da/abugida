@@ -13,6 +13,15 @@ export interface EmailCaps {
   daily: number;
 }
 
+/**
+ * Everything but a password reset stops early, so a locked-out learner can still get in: one send
+ * short per inbox, and a fifth short of the day's cap (72 of 90) across all inboxes.
+ */
+export function emailCaps(kind: EmailSendKind, dailyCap: number): EmailCaps {
+  if (kind === "reset") return { inboxHourly: EMAILS_PER_HOUR, daily: dailyCap };
+  return { inboxHourly: EMAILS_PER_HOUR - 1, daily: dailyCap - Math.ceil(dailyCap / 5) };
+}
+
 export interface EmailSendStore {
   /** Records the send if it fits both caps; otherwise returns the cap that stopped it. */
   recordIfUnderCap(emailHash: string, kind: EmailSendKind, caps: EmailCaps): Promise<"recorded" | "hourly" | "daily">;

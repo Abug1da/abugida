@@ -128,6 +128,9 @@ test("sign-up, email verification, login, lesson test, and reload persistence", 
   expect(serverConsentResult.status).toBe(400);
   expect(serverConsentResult.message).toMatch(/13 or older.*agree to the Terms/i);
 
+  // 2c. Auth routes the app doesn't use aren't served.
+  expect((await page.request.get("/api/auth/list-sessions")).status()).toBe(404);
+
   // 3. Weak-password rejection: common password (>= min length) is rejected by the server policy.
   await termsCheckbox.check();
   await passwordInput.fill("password1234");

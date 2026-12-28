@@ -155,8 +155,9 @@ export function Quiz(props: {
     );
   if (state.kind === "done") {
     const extra = props.extra?.({ passed: state.passed, nextLessonId: state.nextLessonId });
-    // After a pass, going on to the next lesson is the main thing to do, not taking the test again.
-    const goOn = state.passed && state.nextLessonId !== null;
+    // After a pass, going on is the main thing to do, not doing the same again: from Practice to the Test,
+    // and from the Test to the next lesson.
+    const goOn = state.passed && (!state.graded || state.nextLessonId !== null);
     return (
       <div className="flex flex-col items-start gap-3">
         <p ref={focusRef} tabIndex={-1} className="text-2xl font-semibold outline-none">

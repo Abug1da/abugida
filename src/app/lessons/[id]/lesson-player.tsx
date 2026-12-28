@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { PASS_SCORE_PERCENT } from "@/lib/fidel/engine";
+import { PASS_SCORE, PASS_SCORE_PERCENT } from "@/lib/fidel/engine";
 import { LearnerError } from "@/lib/fidel/quiz-error";
 import {
   getInitialLessonStep,
@@ -332,8 +332,8 @@ export function LessonPlayer(props: {
             finishedLabel="Practice again"
             onFinished={() => setPracticeUnfinished(false)}
             onRestart={restartPractice}
-            extra={() => (
-              <Button variant="outline" onClick={() => beginTest()}>
+            extra={(done) => (
+              <Button variant={done.passed ? "default" : "outline"} onClick={() => beginTest()}>
                 Take the test
               </Button>
             )}
@@ -440,7 +440,8 @@ function makePracticeRun(from: PracticeState, save: (state: PracticeState | null
       const next = queue[0];
       save(next ? { queue, right, firstTries } : null);
       if (next) return { ...base, next: { question: next.view, remaining: queue.length } };
-      return { ...base, done: { score: right / firstTries, passed: true, nextLessonId: null } };
+      const score = right / firstTries;
+      return { ...base, done: { score, passed: score >= PASS_SCORE, nextLessonId: null } }; // would pass the Test
     },
   };
 }

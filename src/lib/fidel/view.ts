@@ -65,5 +65,6 @@ export type AnswerResult = {
   correct: boolean;
   correctIndex: number;
   next?: { question: QuestionView; remaining: number };
+  outOfReach?: boolean; // the Test can't be passed anymore, and the lesson hasn't been passed before
   done?: TestDone;
 };

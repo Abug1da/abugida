@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { nextPublishedLessonId, OPTION_COUNT, validateCourse, type Content } from './content.ts'
-import { createSession, finishSession, lessonStatuses, planTestResume, planTestStart, resumeTarget, scorePercent, submit, type Session } from './engine.ts'
+import { canStillPass, createSession, finishSession, lessonStatuses, PASS_SCORE, planTestResume, planTestStart, resumeTarget, scorePercent, submit, type Session } from './engine.ts'
 import { seedContent } from './seed/index.ts'
 
 function seeded(seed: number) {
@@ -156,6 +156,21 @@ test('flow: miss re-asked once; score counts only the lesson’s own characters;
 
   const failed = finishSession(answerAll(createSession(content, l1, {}, seeded(2)), () => false), {})
   assert.equal(failed.passed, false)
+})
+
+test('canStillPass: turns false on the miss that puts the pass mark out of reach, ignoring review and retries', () => {
+  const lesson = at(content.lessons, 1)
+  let session = createSession(content, lesson, {}, seeded(3))
+  const own = new Set(lesson.characterIds)
+  const allowed = own.size - Math.ceil(PASS_SCORE * own.size)
+  let misses = 0
+  while (session.queue.length) {
+    const q = at(session.queue, 0)
+    if (own.has(q.subjectId) && !q.retry) misses++
+    session = submit(session, at(q.options.filter((o) => o !== q.answer), 0)).session
+    assert.equal(canStillPass(session), misses <= allowed)
+  }
+  assert.ok(misses > allowed)
 })
 
 test('scorePercent: shows the pass mark only to a score that passed', () => {

@@ -183,6 +183,12 @@ export function finishSession(session: Session, progress: Progress, now = Date.n
   return { score, passed: score >= PASS_SCORE, progress: updated }
 }
 
+/** Whether an unfinished Test would still pass with every first try from here on right. */
+export function canStillPass(session: Session): boolean {
+  const rest = session.queue.filter((q) => !q.retry).map((q) => [q.subjectId, true] as const)
+  return finishSession({ ...session, queue: [], firstTry: { ...session.firstTry, ...Object.fromEntries(rest) } }, {}).passed
+}
+
 /** Guided mode over published lessons: complete once a Test has passed (completedAt is set), and
     the next lesson unlocks when the previous one is complete. */
 export function lessonStatuses(content: Content, completed: Set<string>): Record<string, LessonStatus> {

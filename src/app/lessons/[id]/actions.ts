@@ -8,7 +8,7 @@ import { getDb } from "@/db";
 import { characterProgress, lessonResult, testSession } from "@/db/schema";
 import { lessonAccess, getViewer, loadCompleted, loadContent, loadContentFrom, loadProgress } from "@/lib/fidel/data";
 import { nextPublishedLessonId } from "@/lib/fidel/content";
-import { finishSession, planTestResume, submit, type TestSessionState } from "@/lib/fidel/engine";
+import { canStillPass, finishSession, planTestResume, submit, type TestSessionState } from "@/lib/fidel/engine";
 import { executeStartTest, type StartTestOutcome } from "@/lib/fidel/test-start";
 import { toView, type AnswerResult, type QuestionView, type TestDone } from "@/lib/fidel/view";
 import { elapsedMs, log } from "@/lib/log";
@@ -197,6 +197,7 @@ async function answerTestImpl(sessionId: string, step: number, optionIndex: numb
         correct,
         correctIndex,
         next: { question: toView(nextQuestion, state.romanizations), remaining: session.queue.length },
+        outOfReach: !canStillPass(session) && !(await loadCompleted(viewer.id, tx)).has(row.lessonId),
       };
     }
 
@@ -241,6 +242,15 @@ async function answerTestImpl(sessionId: string, step: number, optionIndex: numb
   });
 }
 
+async function dropTestImpl(sessionId: string): Promise<{ error?: string; signedOut?: boolean }> {
+  const viewer = await getViewer();
+  if (!viewer) return SIGNED_OUT;
+  await getDb()
+    .delete(testSession)
+    .where(and(eq(testSession.id, sessionId), eq(testSession.userId, viewer.id), isNull(testSession.finishedAt)));
+  return {};
+}
+
 /** Read-only resume for automatic mount/restore paths: returns the open Test only when it
     belongs to `lessonId`, and never creates or deletes any session. `answeredSessionId` is a Test
     whose last reply never reached the page: if that answer ended it, this returns its result. */
@@ -257,4 +267,9 @@ export async function startTest(
 
 export async function answerTest(sessionId: string, step: number, optionIndex: number): Promise<AnswerResult | { error: string; signedOut?: boolean }> {
   return withActionErrorLogging("action:answerTest", () => answerTestImpl(sessionId, step, optionIndex));
+}
+
+/** Forgets an unfinished Test, so that the next one is new. */
+export async function dropTest(sessionId: string): Promise<{ error?: string; signedOut?: boolean }> {
+  return withActionErrorLogging("action:dropTest", () => dropTestImpl(sessionId));
 }

@@ -51,7 +51,7 @@ function errorState(error: unknown): State {
  * Drops the second click of a double click (or double tap) on `first`. The page changes under the pointer
  * after the first one, so the second could press a button the learner hasn't seen yet.
  */
-export function ignoreSecondClick(first: MouseEvent) {
+export function ignoreSecondClick(first: Pick<MouseEvent, "detail" | "timeStamp" | "currentTarget">) {
   if (first.detail === 0) return; // a key press: it also makes a click, but one with no click count
   const button = first.currentTarget.getBoundingClientRect(); // where it was before the page changed
   const drift = 8;
@@ -91,6 +91,7 @@ export function Quiz(props: {
   onFinished?: () => void;
   onRestart: () => void;
   onRetry?: () => void;
+  onPracticeFirst?: () => Promise<void>;
   hidden?: boolean;
 }) {
   const router = useRouter();
@@ -182,8 +183,9 @@ export function Quiz(props: {
   }
 
   const s = state;
-  const choose = async (i: number, byKeyboard: boolean) => {
+  const choose = async (i: number, click?: Parameters<typeof ignoreSecondClick>[0]) => {
     if (answering.current || s.result) return;
+    const byKeyboard = !click || click.detail === 0; // a key press makes a click with no click count
     answering.current = true;
     setState({ ...s, picked: i, busy: true });
     try {
@@ -193,10 +195,11 @@ export function Quiz(props: {
       const active = document.activeElement;
       const focusNext = byKeyboard && (!active || active === document.body || !!quizRef.current?.contains(active));
       flushSync(() => setState({ ...s, picked: i, result, busy: false, focusNext }));
-      if (focusNext) {
-        nextRef.current?.focus({ preventScroll: true });
-        resultRef.current?.scrollIntoView({ block: "nearest" });
-      }
+      if (focusNext) nextRef.current?.focus({ preventScroll: true });
+      // On a phone, the extra line for a Test that can't be passed can end up below the screen. Scrolling to
+      // it can put "Practice first" where the answer was, under the second tap of a double tap.
+      if (click && result.outOfReach) ignoreSecondClick(click);
+      if (focusNext || result.outOfReach) resultRef.current?.scrollIntoView({ block: "nearest" });
     } catch (e) {
       setState(errorState(e));
     }
@@ -208,7 +211,16 @@ export function Quiz(props: {
     const i = s.question.options.findIndex((_, n) => event.key === String(n + 1));
     if (i === -1) return;
     event.preventDefault();
-    void choose(i, true);
+    void choose(i);
+  };
+  const practiceFirst = async (event: MouseEvent) => {
+    ignoreSecondClick(event);
+    setState({ ...s, busy: true });
+    try {
+      await props.onPracticeFirst?.();
+    } catch (e) {
+      setState(errorState(e));
+    }
   };
   const advance = (event: MouseEvent) => {
     const r = s.result!;
@@ -262,9 +274,7 @@ export function Quiz(props: {
               key={i}
               variant="outline"
               disabled={!!s.busy || !!s.result}
-              onClick={(event) => {
-                void choose(i, event.detail === 0); // a key press makes a click with no click count
-              }}
+              onClick={({ detail, timeStamp, currentTarget }) => void choose(i, { detail, timeStamp, currentTarget })}
               lang={s.question.optionsAreFidel ? "am" : undefined}
               className={cn(
                 "h-16 text-2xl",
@@ -287,7 +297,10 @@ export function Quiz(props: {
           </p>
         )}
         {/* When focus moves to "Next", its description says the result. Saying it here too would repeat it. */}
-        <div className="flex min-h-11 flex-1 items-center justify-between gap-4" aria-live={s.focusNext ? "off" : "polite"}>
+        <div
+          className={cn("flex min-h-11 flex-1 items-center justify-between gap-4", s.result?.outOfReach && "flex-wrap")}
+          aria-live={s.focusNext ? "off" : "polite"}
+        >
           {s.result && (
             <>
               {s.result.correct ? (
@@ -309,7 +322,8 @@ export function Quiz(props: {
               )}
               <Button
                 ref={nextRef}
-                aria-describedby={s.focusNext ? `${id}-result` : undefined}
+                disabled={s.busy}
+                aria-describedby={s.focusNext ? `${id}-result ${id}-out-of-reach` : undefined}
                 onKeyDown={(event) => {
                   // Still held down from answering: only a new press goes on, or the result would flash past.
                   if (event.key === "Enter" && event.repeat) event.preventDefault();
@@ -318,6 +332,14 @@ export function Quiz(props: {
               >
                 {s.result.done ? "See result" : "Next"}
               </Button>
+              {s.result.outOfReach && (
+                <div className="flex w-full items-center justify-between gap-4">
+                  <span id={`${id}-out-of-reach`}>{`You can't reach ${PASS_SCORE_PERCENT}% this time.`}</span>
+                  <Button variant="outline" disabled={s.busy} onClick={(event) => void practiceFirst(event)}>
+                    Practice first
+                  </Button>
+                </div>
+              )}
             </>
           )}
         </div>

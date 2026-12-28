@@ -51,7 +51,7 @@ function errorState(error: unknown): State {
  * Drops the second click of a double click (or double tap) on `first`. The page changes under the pointer
  * after the first one, so the second could press a button the learner hasn't seen yet.
  */
-export function ignoreSecondClick(first: MouseEvent) {
+export function ignoreSecondClick(first: Pick<MouseEvent, "detail" | "timeStamp" | "currentTarget">) {
   if (first.detail === 0) return; // a key press: it also makes a click, but one with no click count
   const button = first.currentTarget.getBoundingClientRect(); // where it was before the page changed
   const drift = 8;
@@ -183,8 +183,9 @@ export function Quiz(props: {
   }
 
   const s = state;
-  const choose = async (i: number, byKeyboard: boolean) => {
+  const choose = async (i: number, click?: Parameters<typeof ignoreSecondClick>[0]) => {
     if (answering.current || s.result) return;
+    const byKeyboard = !click || click.detail === 0; // a key press makes a click with no click count
     answering.current = true;
     setState({ ...s, picked: i, busy: true });
     try {
@@ -195,7 +196,9 @@ export function Quiz(props: {
       const focusNext = byKeyboard && (!active || active === document.body || !!quizRef.current?.contains(active));
       flushSync(() => setState({ ...s, picked: i, result, busy: false, focusNext }));
       if (focusNext) nextRef.current?.focus({ preventScroll: true });
-      // On a phone, the extra line for a Test that can't be passed can end up below the screen.
+      // On a phone, the extra line for a Test that can't be passed can end up below the screen. Scrolling to
+      // it can put "Practice first" where the answer was, under the second tap of a double tap.
+      if (click && result.outOfReach) ignoreSecondClick(click);
       if (focusNext || result.outOfReach) resultRef.current?.scrollIntoView({ block: "nearest" });
     } catch (e) {
       setState(errorState(e));
@@ -208,7 +211,7 @@ export function Quiz(props: {
     const i = s.question.options.findIndex((_, n) => event.key === String(n + 1));
     if (i === -1) return;
     event.preventDefault();
-    void choose(i, true);
+    void choose(i);
   };
   const advance = (event: MouseEvent) => {
     const r = s.result!;
@@ -262,10 +265,7 @@ export function Quiz(props: {
               key={i}
               variant="outline"
               disabled={!!s.busy || !!s.result}
-              onClick={(event) => {
-                ignoreSecondClick(event); // the result can scroll "Next" to where this button was
-                void choose(i, event.detail === 0); // a key press makes a click with no click count
-              }}
+              onClick={({ detail, timeStamp, currentTarget }) => void choose(i, { detail, timeStamp, currentTarget })}
               lang={s.question.optionsAreFidel ? "am" : undefined}
               className={cn(
                 "h-16 text-2xl",

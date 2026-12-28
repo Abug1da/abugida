@@ -105,10 +105,13 @@ export function LessonPlayer(props: {
       if (endedTest.current) router.refresh();
     };
   }, [router]);
-  const onTestDone = (passed: boolean) => {
+  const onTestEnded = () => {
     endedTest.current = true;
+    if (left.current) router.refresh(); // the server's reply came after they left
+  };
+  const onTestDone = (passed: boolean) => {
     if (passed) setPassedNow(true);
-    if (left.current) router.refresh(); // the last answer's reply came after they left
+    onTestEnded();
   };
 
   // If the browser restores this page from bfcache while mid-test, re-read the live server
@@ -186,11 +189,11 @@ export function LessonPlayer(props: {
     const dropped = await dropTest(sessionId);
     if (dropped.error) throw new LearnerError(dropped.error, dropped.signedOut);
     if (unwantedSessionId.current === sessionId) unwantedSessionId.current = null;
+    onTestEnded();
   };
 
   const practiceFirst = () => {
     unwantedSessionId.current = activeSessionId.current;
-    endedTest.current = true;
     dropUnwantedTest().catch(() => {}); // Practice works without it, and the next Test tries again
     selectStep("practice");
   };

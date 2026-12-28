@@ -39,6 +39,7 @@ interface OpenTestSummary {
 
 export type ResumeTarget =
   | { kind: 'in-progress'; lesson: Lesson; lessonNumber: number; remaining: number }
+  | { kind: 'retry'; lesson: Lesson; lessonNumber: number }
   | { kind: 'next'; lesson: Lesson; lessonNumber: number }
   | { kind: 'start'; lesson: Lesson; lessonNumber: number }
   | { kind: 'all-complete' }
@@ -197,11 +198,13 @@ export function lessonStatuses(content: Content, completed: Set<string>): Record
 }
 
 /** Pick the lesson a returning learner should resume: an open Test on an accessible published
-    lesson first, otherwise the next unlocked published lesson (or 'all-complete' / 'none'). */
+    lesson first, otherwise the next unlocked published lesson (or 'all-complete' / 'none').
+    'retry' means its Test was finished before (`tested`) but not passed. */
 export function resumeTarget(
   content: Content,
   completed: Set<string>,
   openTest?: OpenTestSummary | null,
+  tested?: Set<string>,
 ): ResumeTarget {
   const published = content.lessons.filter((l) => l.status === 'published')
   if (!published.length) return { kind: 'none' }
@@ -218,6 +221,7 @@ export function resumeTarget(
   const nextIdx = published.findIndex((l) => statuses[l.id] === 'available')
   const nextLesson = nextIdx >= 0 ? published[nextIdx] : undefined
   if (nextLesson) {
+    if (tested?.has(nextLesson.id)) return { kind: 'retry', lesson: nextLesson, lessonNumber: nextIdx + 1 }
     const hasCompleted = published.some((l) => completed.has(l.id))
     return { kind: hasCompleted ? 'next' : 'start', lesson: nextLesson, lessonNumber: nextIdx + 1 }
   }

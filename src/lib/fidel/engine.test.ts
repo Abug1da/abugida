@@ -239,6 +239,14 @@ test('resumeTarget: ignores inaccessible, unknown, or empty open test sessions',
   assert.equal(resumeTarget(content, new Set(), { lessonId: l1.id, remaining: 0 }).kind, 'start')
 })
 
+test('resumeTarget: a lesson whose test was finished but not passed is a retry', () => {
+  const [l1, l2] = [at(content.lessons, 0), at(content.lessons, 1)]
+  assert.deepEqual(resumeTarget(content, new Set(), null, new Set([l1.id])), { kind: 'retry', lesson: l1, lessonNumber: 1 })
+  assert.deepEqual(resumeTarget(content, new Set([l1.id]), null, new Set([l1.id, l2.id])), { kind: 'retry', lesson: l2, lessonNumber: 2 })
+  assert.equal(resumeTarget(content, new Set([l1.id]), null, new Set([l1.id])).kind, 'next')
+  assert.equal(resumeTarget(content, new Set(), { lessonId: l1.id, remaining: 3 }, new Set([l1.id])).kind, 'in-progress')
+})
+
 test('resumeTarget: caught-up user gets next unlocked lesson; all-complete and empty courses handled', () => {
   const [l1, l2, l3] = [at(content.lessons, 0), at(content.lessons, 1), at(content.lessons, 2)]
   const caughtUp = resumeTarget(content, new Set([l1.id, l2.id]))

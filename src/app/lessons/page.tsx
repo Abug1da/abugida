@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { buttonVariants } from "@/components/ui/button";
-import { getViewer, loadCompleted, loadContent, loadOpenTestSession } from "@/lib/fidel/data";
+import { getViewer, loadContent, loadOpenTestSession, loadTested } from "@/lib/fidel/data";
 import { lessonStatuses, resumeTarget } from "@/lib/fidel/engine";
 import { cn } from "@/lib/utils";
 
@@ -15,13 +15,13 @@ export default async function Page() {
   const viewer = await getViewer();
   if (!viewer) redirect("/login");
 
-  const [content, completed, openTest] = await Promise.all([
+  const [content, { tested, completed }, openTest] = await Promise.all([
     loadContent(),
-    loadCompleted(viewer.id),
+    loadTested(viewer.id),
     loadOpenTestSession(viewer.id),
   ]);
   const statuses = lessonStatuses(content, completed);
-  const resume = resumeTarget(content, completed, openTest);
+  const resume = resumeTarget(content, completed, openTest, tested);
   const lessons = content.lessons.filter((l) => l.status === "published" || viewer.isAdmin);
 
   return (
@@ -50,17 +50,21 @@ export default async function Page() {
                 <span className="text-sm font-medium text-primary">
                   {resume.kind === "in-progress"
                     ? `In progress · Lesson ${resume.lessonNumber}`
-                    : resume.kind === "next"
-                      ? `Up next · Lesson ${resume.lessonNumber}`
-                      : `Lesson ${resume.lessonNumber}`}
+                    : resume.kind === "retry"
+                      ? `Not passed yet · Lesson ${resume.lessonNumber}`
+                      : resume.kind === "next"
+                        ? `Up next · Lesson ${resume.lessonNumber}`
+                        : `Lesson ${resume.lessonNumber}`}
                 </span>
                 <span className="text-lg font-semibold">{resume.lesson.title}</span>
                 <span className="text-sm text-muted-foreground">
                   {resume.kind === "in-progress"
                     ? `${resume.remaining} ${resume.remaining === 1 ? "question" : "questions"} left in your test.`
-                    : resume.kind === "next"
-                      ? "Pick up where you left off."
-                      : "Start with your first lesson."}
+                    : resume.kind === "retry"
+                      ? "Practice, then take the test again."
+                      : resume.kind === "next"
+                        ? "Pick up where you left off."
+                        : "Start with your first lesson."}
                 </span>
               </div>
               <Link href={`/lessons/${resume.lesson.id}`} className={buttonVariants()}>
@@ -74,6 +78,7 @@ export default async function Page() {
         {lessons.map((l, i) => {
           const status = statuses[l.id];
           const inProgress = resume.kind === "in-progress" && resume.lesson.id === l.id;
+          const notPassed = status === "available" && tested.has(l.id);
           const open = status !== "locked" || viewer.isAdmin;
           const sample = l.characterIds.slice(0, 6).join(" ");
           const body = (
@@ -86,7 +91,7 @@ export default async function Page() {
                 </span>
               </div>
               <span className={cn("shrink-0 text-sm", inProgress ? "font-medium text-primary" : "text-muted-foreground")}>
-                {l.status === "draft" ? "Draft" : inProgress ? "In progress" : status ? LABEL[status] : ""}
+                {l.status === "draft" ? "Draft" : inProgress ? "In progress" : notPassed ? "Not passed yet" : status ? LABEL[status] : ""}
               </span>
             </div>
           );

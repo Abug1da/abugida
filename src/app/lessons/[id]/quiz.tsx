@@ -91,7 +91,7 @@ export function Quiz(props: {
   onFinished?: () => void;
   onRestart: () => void;
   onRetry?: () => void;
-  onPracticeFirst?: () => void;
+  onPracticeFirst?: () => Promise<void>;
   hidden?: boolean;
 }) {
   const router = useRouter();
@@ -213,6 +213,15 @@ export function Quiz(props: {
     event.preventDefault();
     void choose(i);
   };
+  const practiceFirst = async (event: MouseEvent) => {
+    ignoreSecondClick(event);
+    setState({ ...s, busy: true });
+    try {
+      await props.onPracticeFirst?.();
+    } catch (e) {
+      setState(errorState(e));
+    }
+  };
   const advance = (event: MouseEvent) => {
     const r = s.result!;
     answering.current = false;
@@ -313,6 +322,7 @@ export function Quiz(props: {
               )}
               <Button
                 ref={nextRef}
+                disabled={s.busy}
                 aria-describedby={s.focusNext ? `${id}-result ${id}-out-of-reach` : undefined}
                 onKeyDown={(event) => {
                   // Still held down from answering: only a new press goes on, or the result would flash past.
@@ -325,13 +335,7 @@ export function Quiz(props: {
               {s.result.outOfReach && (
                 <div className="flex w-full items-center justify-between gap-4">
                   <span id={`${id}-out-of-reach`}>{`You can't reach ${PASS_SCORE_PERCENT}% this time.`}</span>
-                  <Button
-                    variant="outline"
-                    onClick={(event) => {
-                      ignoreSecondClick(event);
-                      props.onPracticeFirst?.();
-                    }}
-                  >
+                  <Button variant="outline" disabled={s.busy} onClick={(event) => void practiceFirst(event)}>
                     Practice first
                   </Button>
                 </div>

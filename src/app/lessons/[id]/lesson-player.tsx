@@ -86,8 +86,6 @@ export function LessonPlayer(props: {
   const unansweredSessionId = useRef<string | null>(null);
   // The Test the learner was told they can't pass anymore, so it isn't said on every question.
   const toldSessionId = useRef<string | null>(null);
-  // A Test the learner left for "Practice first", until the server has forgotten it.
-  const unwantedSessionId = useRef<string | null>(null);
   const activeRun = useRef(0);
 
   // A finished or dropped test changes this lesson's status, but the pages the browser kept (the lesson
@@ -183,19 +181,17 @@ export function LessonPlayer(props: {
     setRun((r) => r + 1);
   };
 
-  const dropUnwantedTest = async () => {
-    const sessionId = unwantedSessionId.current;
-    if (!sessionId) return;
-    const dropped = await dropTest(sessionId);
-    if (dropped.error) throw new LearnerError(dropped.error, dropped.signedOut);
-    if (unwantedSessionId.current === sessionId) unwantedSessionId.current = null;
-    onTestEnded();
-  };
-
-  const practiceFirst = () => {
-    unwantedSessionId.current = activeSessionId.current;
-    dropUnwantedTest().catch(() => {}); // Practice works without it, and the next Test tries again
-    selectStep("practice");
+  // Waits for the server to drop the test, so that the next one is sure to be new.
+  const practiceFirst = async () => {
+    const token = activeRun.current;
+    const sessionId = activeSessionId.current;
+    if (sessionId) {
+      toldSessionId.current = null; // if this fails, the next answer offers it again
+      const dropped = await dropTest(sessionId);
+      if (dropped.error) throw new LearnerError(dropped.error, dropped.signedOut);
+      onTestEnded();
+    }
+    if (activeRun.current === token) selectStep("practice");
   };
 
   // Automatic mount/restore, Test tab switches, and ordinary error retries use read-only
@@ -216,7 +212,6 @@ export function LessonPlayer(props: {
           return true;
         },
       });
-    await dropUnwantedTest();
     if (testMode.kind === "resume") {
       const resumed = await resumeTest(props.lessonId, unansweredSessionId.current ?? undefined);
       if (!resumed.ok) {

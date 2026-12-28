@@ -269,7 +269,7 @@ export async function answerTest(sessionId: string, step: number, optionIndex: n
   return withActionErrorLogging("action:answerTest", () => answerTestImpl(sessionId, step, optionIndex));
 }
 
-/** Forgets an unfinished Test, so that the next one is new. Fine to repeat. */
+/** Forgets an unfinished Test, so that the next one is new. */
 export async function dropTest(sessionId: string): Promise<{ error?: string; signedOut?: boolean }> {
   return withActionErrorLogging("action:dropTest", () => dropTestImpl(sessionId));
 }

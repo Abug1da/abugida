@@ -17,7 +17,7 @@ import {
 } from "@/lib/fidel/steps";
 import type { AnswerResult, QuestionView } from "@/lib/fidel/view";
 import { useHydrated } from "@/lib/use-hydrated";
-import { answerTest, resumeTest, startTest } from "./actions";
+import { answerTest, dropTest, resumeTest, startTest } from "./actions";
 import { IntroStep } from "./intro-step";
 import { LearnCards, type Card } from "./learn-cards";
 import { loadPractice, savePractice, type PracticePlace, type PracticeQuestion, type PracticeState } from "./practice-place";
@@ -84,25 +84,29 @@ export function LessonPlayer(props: {
   // The Test whose last answer was sent but never got a reply. If that answer ended the Test, the server
   // has its result and the learner hasn't seen it.
   const unansweredSessionId = useRef<string | null>(null);
+  // The Test the learner was told they can't pass anymore, so it isn't said on every question.
+  const toldSessionId = useRef<string | null>(null);
+  // A Test the learner left for "Practice first", until the server has forgotten it.
+  const unwantedSessionId = useRef<string | null>(null);
   const activeRun = useRef(0);
 
-  // A finished test changes this lesson's status, but the pages the browser kept (the lesson list, home)
-  // still show the old one. Refresh them on leaving the lesson, not before: after a site update a
-  // refresh reloads the page, and the learner would lose sight of the result.
+  // A finished or dropped test changes this lesson's status, but the pages the browser kept (the lesson
+  // list, home) still show the old one. Refresh them on leaving the lesson, not before: after a site
+  // update a refresh reloads the page, and the learner would lose sight of the result.
   const router = useRouter();
   const [passedNow, setPassedNow] = useState(false);
   const alreadyComplete = props.alreadyComplete || passedNow;
-  const finishedTest = useRef(false);
+  const endedTest = useRef(false);
   const left = useRef(false);
   useEffect(() => {
     left.current = false;
     return () => {
       left.current = true;
-      if (finishedTest.current) router.refresh();
+      if (endedTest.current) router.refresh();
     };
   }, [router]);
   const onTestDone = (passed: boolean) => {
-    finishedTest.current = true;
+    endedTest.current = true;
     if (passed) setPassedNow(true);
     if (left.current) router.refresh(); // the last answer's reply came after they left
   };
@@ -176,12 +180,40 @@ export function LessonPlayer(props: {
     setRun((r) => r + 1);
   };
 
+  const dropUnwantedTest = async () => {
+    const sessionId = unwantedSessionId.current;
+    if (!sessionId) return;
+    const dropped = await dropTest(sessionId);
+    if (dropped.error) throw new LearnerError(dropped.error, dropped.signedOut);
+    if (unwantedSessionId.current === sessionId) unwantedSessionId.current = null;
+  };
+
+  const practiceFirst = () => {
+    unwantedSessionId.current = activeSessionId.current;
+    endedTest.current = true;
+    dropUnwantedTest().catch(() => {}); // Practice works without it, and the next Test tries again
+    selectStep("practice");
+  };
+
   // Automatic mount/restore, Test tab switches, and ordinary error retries use read-only
   // `resumeTest`. Explicit starts ("Take the test" / "Take the test again") and guarded
   // "Start over" requests call `startTest`, which refuses to replace another lesson's open
   // test unless explicitly confirmed.
   const runTest = async (): Promise<QuizStart> => {
     const token = ++activeRun.current;
+    const testRun = (test: StartedTest) =>
+      makeTestRun(test, unansweredSessionId, {
+        onDone: (passed) => {
+          onTestDone(passed);
+          if (activeRun.current === token) activeSessionId.current = null;
+        },
+        tellOutOfReach: () => {
+          if (activeRun.current !== token || toldSessionId.current === test.sessionId) return false;
+          toldSessionId.current = test.sessionId;
+          return true;
+        },
+      });
+    await dropUnwantedTest();
     if (testMode.kind === "resume") {
       const resumed = await resumeTest(props.lessonId, unansweredSessionId.current ?? undefined);
       if (!resumed.ok) {
@@ -212,12 +244,7 @@ export function LessonPlayer(props: {
         activeSessionId.current = resumed.sessionId;
         setResumedMidTest(resumed.step > 0);
       }
-      return makeTestRun(resumed, unansweredSessionId, (passed) => {
-        onTestDone(passed);
-        if (activeRun.current === token) {
-          activeSessionId.current = null;
-        }
-      });
+      return testRun(resumed);
     }
 
     const expectedSessionId = pendingRestartSessionId.current;
@@ -251,12 +278,7 @@ export function LessonPlayer(props: {
       activeSessionId.current = started.sessionId;
       setResumedMidTest(started.resumed && started.step > 0);
     }
-    return makeTestRun(started, unansweredSessionId, (passed) => {
-      onTestDone(passed);
-      if (activeRun.current === token) {
-        activeSessionId.current = null;
-      }
-    });
+    return testRun(started);
   };
 
   const startPractice = async (): Promise<QuizStart> => {
@@ -386,6 +408,7 @@ export function LessonPlayer(props: {
             finishedLabel="Take the test again"
             onRestart={() => beginTest()}
             onRetry={retryTest}
+            onPracticeFirst={practiceFirst}
             extra={(done) =>
               // The server reports a next lesson only once it's unlocked.
               done.nextLessonId ? (
@@ -441,12 +464,16 @@ function makePracticeRun(from: PracticeState, save: (state: PracticeState | null
       save(next ? { queue, right, firstTries } : null);
       if (next) return { ...base, next: { question: next.view, remaining: queue.length } };
       const score = right / firstTries;
-      return { ...base, done: { score, passed: score >= PASS_SCORE, nextLessonId: null } }; // would pass the Test
+      return { ...base, done: { score, passed: score >= PASS_SCORE, nextLessonId: null } };
     },
   };
 }
 
-function makeTestRun(started: StartedTest, unanswered: RefObject<string | null>, onDone: (passed: boolean) => void): QuizRun {
+function makeTestRun(
+  started: StartedTest,
+  unanswered: RefObject<string | null>,
+  on: { onDone: (passed: boolean) => void; tellOutOfReach: () => boolean },
+): QuizRun {
   if (unanswered.current !== started.sessionId) unanswered.current = null; // that Test is history now
   let step = started.step;
   return {
@@ -459,8 +486,8 @@ function makeTestRun(started: StartedTest, unanswered: RefObject<string | null>,
       if ("error" in result) throw new LearnerError(result.error, result.signedOut);
       unanswered.current = null;
       step++;
-      if (result.done) onDone(result.done.passed);
-      return result;
+      if (result.done) on.onDone(result.done.passed);
+      return { ...result, outOfReach: result.outOfReach && on.tellOutOfReach() };
     },
   };
 }

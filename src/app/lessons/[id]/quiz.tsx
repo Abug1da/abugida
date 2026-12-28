@@ -91,6 +91,7 @@ export function Quiz(props: {
   onFinished?: () => void;
   onRestart: () => void;
   onRetry?: () => void;
+  onPracticeFirst?: () => void;
   hidden?: boolean;
 }) {
   const router = useRouter();
@@ -193,10 +194,9 @@ export function Quiz(props: {
       const active = document.activeElement;
       const focusNext = byKeyboard && (!active || active === document.body || !!quizRef.current?.contains(active));
       flushSync(() => setState({ ...s, picked: i, result, busy: false, focusNext }));
-      if (focusNext) {
-        nextRef.current?.focus({ preventScroll: true });
-        resultRef.current?.scrollIntoView({ block: "nearest" });
-      }
+      if (focusNext) nextRef.current?.focus({ preventScroll: true });
+      // On a phone, the extra line for a Test that can't be passed can end up below the screen.
+      if (focusNext || result.outOfReach) resultRef.current?.scrollIntoView({ block: "nearest" });
     } catch (e) {
       setState(errorState(e));
     }
@@ -263,6 +263,7 @@ export function Quiz(props: {
               variant="outline"
               disabled={!!s.busy || !!s.result}
               onClick={(event) => {
+                ignoreSecondClick(event); // the result can scroll "Next" to where this button was
                 void choose(i, event.detail === 0); // a key press makes a click with no click count
               }}
               lang={s.question.optionsAreFidel ? "am" : undefined}
@@ -287,7 +288,10 @@ export function Quiz(props: {
           </p>
         )}
         {/* When focus moves to "Next", its description says the result. Saying it here too would repeat it. */}
-        <div className="flex min-h-11 flex-1 items-center justify-between gap-4" aria-live={s.focusNext ? "off" : "polite"}>
+        <div
+          className={cn("flex min-h-11 flex-1 items-center justify-between gap-4", s.result?.outOfReach && "flex-wrap")}
+          aria-live={s.focusNext ? "off" : "polite"}
+        >
           {s.result && (
             <>
               {s.result.correct ? (
@@ -309,7 +313,7 @@ export function Quiz(props: {
               )}
               <Button
                 ref={nextRef}
-                aria-describedby={s.focusNext ? `${id}-result` : undefined}
+                aria-describedby={s.focusNext ? `${id}-result ${id}-out-of-reach` : undefined}
                 onKeyDown={(event) => {
                   // Still held down from answering: only a new press goes on, or the result would flash past.
                   if (event.key === "Enter" && event.repeat) event.preventDefault();
@@ -318,6 +322,20 @@ export function Quiz(props: {
               >
                 {s.result.done ? "See result" : "Next"}
               </Button>
+              {s.result.outOfReach && (
+                <div className="flex w-full items-center justify-between gap-4">
+                  <span id={`${id}-out-of-reach`}>{`You can't reach ${PASS_SCORE_PERCENT}% this time.`}</span>
+                  <Button
+                    variant="outline"
+                    onClick={(event) => {
+                      ignoreSecondClick(event);
+                      props.onPracticeFirst?.();
+                    }}
+                  >
+                    Practice first
+                  </Button>
+                </div>
+              )}
             </>
           )}
         </div>

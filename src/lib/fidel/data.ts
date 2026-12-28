@@ -116,12 +116,20 @@ export async function loadProgress(userId: string, db: Db | Tx = getDb()): Promi
   );
 }
 
-export async function loadCompleted(userId: string, db: Db | Tx = getDb()): Promise<Set<string>> {
+/** The lessons whose Test the learner has finished, and the ones among them they have passed. */
+export async function loadTested(userId: string, db: Db | Tx = getDb()): Promise<{ tested: Set<string>; completed: Set<string> }> {
   const rows = await db
     .select({ lessonId: lessonResult.lessonId, completedAt: lessonResult.completedAt })
     .from(lessonResult)
     .where(eq(lessonResult.userId, userId));
-  return new Set(rows.filter((r) => r.completedAt).map((r) => r.lessonId));
+  return {
+    tested: new Set(rows.map((r) => r.lessonId)),
+    completed: new Set(rows.filter((r) => r.completedAt).map((r) => r.lessonId)),
+  };
+}
+
+export async function loadCompleted(userId: string, db: Db | Tx = getDb()): Promise<Set<string>> {
+  return (await loadTested(userId, db)).completed;
 }
 
 type OpenTestSession = {
@@ -146,12 +154,12 @@ export async function loadOpenTestSession(userId: string, db: Db | Tx = getDb())
 }
 
 export async function loadResumeTarget(userId: string, db: Db = getDb()): Promise<ResumeTarget> {
-  const [content, completed, openTest] = await Promise.all([
+  const [content, { tested, completed }, openTest] = await Promise.all([
     loadContent(db),
-    loadCompleted(userId, db),
+    loadTested(userId, db),
     loadOpenTestSession(userId, db),
   ]);
-  return resumeTarget(content, completed, openTest);
+  return resumeTarget(content, completed, openTest, tested);
 }
 
 type Viewer = { id: string; email: string; isAdmin: boolean };

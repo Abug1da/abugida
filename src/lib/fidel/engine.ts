@@ -222,8 +222,8 @@ export function resumeTarget(
   const nextLesson = nextIdx >= 0 ? published[nextIdx] : undefined
   if (nextLesson) {
     if (tested?.has(nextLesson.id)) return { kind: 'retry', lesson: nextLesson, lessonNumber: nextIdx + 1 }
-    const hasCompleted = published.some((l) => completed.has(l.id))
-    return { kind: hasCompleted ? 'next' : 'start', lesson: nextLesson, lessonNumber: nextIdx + 1 }
+    const begun = published.some((l) => completed.has(l.id) || tested?.has(l.id))
+    return { kind: begun ? 'next' : 'start', lesson: nextLesson, lessonNumber: nextIdx + 1 }
   }
 
   return { kind: 'all-complete' }

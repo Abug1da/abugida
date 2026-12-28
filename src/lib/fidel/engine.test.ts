@@ -245,6 +245,8 @@ test('resumeTarget: a lesson whose test was finished but not passed is a retry',
   assert.deepEqual(resumeTarget(content, new Set([l1.id]), null, new Set([l1.id, l2.id])), { kind: 'retry', lesson: l2, lessonNumber: 2 })
   assert.equal(resumeTarget(content, new Set([l1.id]), null, new Set([l1.id])).kind, 'next')
   assert.equal(resumeTarget(content, new Set(), { lessonId: l1.id, remaining: 3 }, new Set([l1.id])).kind, 'in-progress')
+  // The lesson they failed was moved behind one they haven't tried: not a new learner either.
+  assert.equal(resumeTarget(content, new Set(), null, new Set([l2.id])).kind, 'next')
 })
 
 test('resumeTarget: caught-up user gets next unlocked lesson; all-complete and empty courses handled', () => {

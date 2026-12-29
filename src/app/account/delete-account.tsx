@@ -7,12 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/client";
+import { useHydrated } from "@/lib/use-hydrated";
 
 // Through /api/auth (authClient), so Better Auth's rate limiting covers the password check.
 export function DeleteAccount() {
   const router = useRouter();
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
+  const hydrated = useHydrated();
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -35,7 +37,7 @@ export function DeleteAccount() {
   }
 
   return (
-    <form onSubmit={submit} className="flex max-w-sm flex-col gap-3">
+    <form method="post" onSubmit={submit} className="flex max-w-sm flex-col gap-3">
       <div className="grid gap-2">
         <Label htmlFor="delete-password">Enter your password to confirm</Label>
         <Input
@@ -60,7 +62,7 @@ export function DeleteAccount() {
         </p>
       )}
       <div>
-        <Button type="submit" variant="destructive" disabled={pending}>
+        <Button type="submit" variant="destructive" disabled={pending || !hydrated}>
           {pending ? "Deleting…" : "Delete my account"}
         </Button>
       </div>

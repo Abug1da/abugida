@@ -10,6 +10,9 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Next buffers every body for src/proxy.ts, up to 10 MB by default. Server actions already stop at
+  // 1 MB and nothing else sends more than a few fields.
+  experimental: { proxyClientMaxBodySize: "1mb" },
   // Cache Components is off: nonce-based CSP requires dynamic rendering per request, and /lessons
   // also reads the session outside <Suspense> so logged-out visitors get a real 307.
   // Content-Security-Policy is set per request in src/proxy.ts with a fresh cryptographic nonce.

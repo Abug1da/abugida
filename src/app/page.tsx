@@ -146,7 +146,9 @@ export default function Home() {
               <span lang="am" className="font-fidel text-3xl leading-snug sm:text-5xl md:text-6xl">
                 {order.fidel}
               </span>
-              <span className="text-sm text-muted-foreground">{order.sound}</span>
+              <span translate="no" className="text-sm text-muted-foreground">
+                {order.sound}
+              </span>
             </li>
           ))}
         </ul>

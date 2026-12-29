@@ -72,7 +72,7 @@ export default async function Page() {
               href={`/lessons/${progress.nextLessonId}`}
               className={cn(buttonVariants({ size: "sm" }), "self-start sm:self-auto")}
             >
-              {progress.completedCount > 0 ? "Continue learning" : "Start learning"}
+              {progress.lessons.some((l) => l.attempts > 0) ? "Continue learning" : "Start learning"}
             </Link>
           ) : (
             <Link

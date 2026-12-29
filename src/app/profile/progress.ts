@@ -1,3 +1,5 @@
+import { scorePercent } from "../../lib/fidel/engine.ts";
+
 export interface ProfileLessonInput {
   id: string;
   position: number;
@@ -62,7 +64,7 @@ function toBestScorePercent(result: LessonResultInput | undefined, complete: boo
   if (result.attempts <= 0 && !complete) return null;
   if (!Number.isFinite(result.bestScore)) return null;
   const clamped = Math.min(1, Math.max(0, result.bestScore));
-  return Math.round(clamped * 100);
+  return scorePercent(clamped);
 }
 
 /** Maps published lessons and learner lesson_result rows into profile display rows and summary counts. */

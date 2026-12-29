@@ -23,6 +23,10 @@ export function IntroStep({
       <div className="overflow-hidden rounded-xl border bg-muted">
         <video
           key={videoUrl}
+          // The server's HTML already has the video, so it can fail before React attaches onError.
+          ref={(video) => {
+            if (video?.error) setFailedUrl(videoUrl);
+          }}
           src={videoUrl}
           controls
           playsInline

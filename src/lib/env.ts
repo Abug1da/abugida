@@ -24,6 +24,34 @@ export function getSiteUrl(
   return DEFAULT_SITE_URL;
 }
 
+/** Fits Resend's free plan (100 emails a day, 3,000 a month): 31 days at 90 is 2,790. */
+export const DEFAULT_EMAIL_DAILY_CAP = 90;
+
+/**
+ * Most account emails sent across all recipients in any 24 hours, from
+ * `EMAIL_DAILY_CAP`. Anything but a whole number falls back to the default, so
+ * a typo can't remove the cap.
+ */
+export function getEmailDailyCap(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number {
+  const raw = env.EMAIL_DAILY_CAP?.trim() ?? "";
+  return /^\d+$/.test(raw) ? Number(raw) : DEFAULT_EMAIL_DAILY_CAP;
+}
+
+/**
+ * Cloudflare Turnstile keys for the sign-up, login and forgot-password forms, from
+ * `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`. Both or neither: with only one set the forms and
+ * the server would disagree and nobody could log in, so the check stays off.
+ */
+export function getTurnstileKeys(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): { siteKey: string; secretKey: string } | undefined {
+  const siteKey = env.TURNSTILE_SITE_KEY?.trim();
+  const secretKey = env.TURNSTILE_SECRET_KEY?.trim();
+  return siteKey && secretKey ? { siteKey, secretKey } : undefined;
+}
+
 /**
  * Returns true only in a live production deployment.
  *

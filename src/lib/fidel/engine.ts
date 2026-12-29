@@ -39,6 +39,7 @@ interface OpenTestSummary {
 
 export type ResumeTarget =
   | { kind: 'in-progress'; lesson: Lesson; lessonNumber: number; remaining: number }
+  | { kind: 'retry'; lesson: Lesson; lessonNumber: number }
   | { kind: 'next'; lesson: Lesson; lessonNumber: number }
   | { kind: 'start'; lesson: Lesson; lessonNumber: number }
   | { kind: 'all-complete' }
@@ -48,6 +49,13 @@ const REVIEW_COUNT = 5
 const MASTERY_STREAK = 2 // only used to pick review items
 export const PASS_SCORE = 0.7
 export const PASS_SCORE_PERCENT = Math.round(PASS_SCORE * 100)
+
+/** A score as a whole percent. One that just missed the pass mark (23 of 33) stays below it, so
+    "70%" is never shown for a test that wasn't passed. */
+export function scorePercent(score: number): number {
+  const percent = Math.round(score * 100)
+  return score < PASS_SCORE ? Math.min(percent, PASS_SCORE_PERCENT - 1) : percent
+}
 
 const TYPES: readonly QuestionType[] = ['recognize', 'produce', 'contrast']
 const typeFor = (index: number): QuestionType => TYPES[index % TYPES.length] ?? 'recognize'
@@ -113,8 +121,11 @@ function question(content: Content, target: Character, preferred: QuestionType, 
     const tiers = [knownHeads.filter((h) => target.contrastFamilies.includes(h.id)), knownHeads]
     return { type, subjectId: target.id, answer: head.id, options: pickOptions(head, (c) => c.id, tiers, rand), retry: false }
   }
-  const sameFamily = pool.filter((c) => c.family === target.family)
-  const options = pickOptions(target, (c) => c.romanization, [shuffle(sameFamily, rand).slice(0, 2), pool], rand)
+  // Some fidel read differently but play one recording (ሀ hā and ሃ ha, ኡ u and ዑ ‘u), so by ear
+  // both would be right. The whole pool comes last only so that a tiny lesson still gets its options.
+  const distinct = pool.filter((c) => !c.audioUrl || c.audioUrl !== target.audioUrl)
+  const sameFamily = distinct.filter((c) => c.family === target.family)
+  const options = pickOptions(target, (c) => c.romanization, [shuffle(sameFamily, rand).slice(0, 2), distinct, pool], rand)
   return { type, subjectId: target.id, answer: target.id, options, retry: false }
 }
 
@@ -172,6 +183,12 @@ export function finishSession(session: Session, progress: Progress, now = Date.n
   return { score, passed: score >= PASS_SCORE, progress: updated }
 }
 
+/** Whether an unfinished Test would still pass with every first try from here on right. */
+export function canStillPass(session: Session): boolean {
+  const rest = session.queue.filter((q) => !q.retry).map((q) => [q.subjectId, true] as const)
+  return finishSession({ ...session, queue: [], firstTry: { ...session.firstTry, ...Object.fromEntries(rest) } }, {}).passed
+}
+
 /** Guided mode over published lessons: complete once a Test has passed (completedAt is set), and
     the next lesson unlocks when the previous one is complete. */
 export function lessonStatuses(content: Content, completed: Set<string>): Record<string, LessonStatus> {
@@ -187,11 +204,13 @@ export function lessonStatuses(content: Content, completed: Set<string>): Record
 }
 
 /** Pick the lesson a returning learner should resume: an open Test on an accessible published
-    lesson first, otherwise the next unlocked published lesson (or 'all-complete' / 'none'). */
+    lesson first, otherwise the next unlocked published lesson (or 'all-complete' / 'none').
+    'retry' means its Test was finished before (`tested`) but not passed. */
 export function resumeTarget(
   content: Content,
   completed: Set<string>,
   openTest?: OpenTestSummary | null,
+  tested?: Set<string>,
 ): ResumeTarget {
   const published = content.lessons.filter((l) => l.status === 'published')
   if (!published.length) return { kind: 'none' }
@@ -208,8 +227,9 @@ export function resumeTarget(
   const nextIdx = published.findIndex((l) => statuses[l.id] === 'available')
   const nextLesson = nextIdx >= 0 ? published[nextIdx] : undefined
   if (nextLesson) {
-    const hasCompleted = published.some((l) => completed.has(l.id))
-    return { kind: hasCompleted ? 'next' : 'start', lesson: nextLesson, lessonNumber: nextIdx + 1 }
+    if (tested?.has(nextLesson.id)) return { kind: 'retry', lesson: nextLesson, lessonNumber: nextIdx + 1 }
+    const begun = published.some((l) => completed.has(l.id) || tested?.has(l.id))
+    return { kind: begun ? 'next' : 'start', lesson: nextLesson, lessonNumber: nextIdx + 1 }
   }
 
   return { kind: 'all-complete' }

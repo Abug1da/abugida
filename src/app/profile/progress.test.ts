@@ -125,6 +125,15 @@ test("buildProfileProgress: preserves a 0% best score when attempted and hides s
   assert.equal(lessonB.attempts, 0);
 });
 
+test("buildProfileProgress: a best score that just missed the pass mark stays below it", () => {
+  const { lessons } = buildProfileProgress(
+    [{ id: "a", position: 1, title: "Lesson A", status: "published" }],
+    [{ lessonId: "a", bestScore: 0.6969697, attempts: 1, completedAt: null }], // 23 of 33, as the database stores it
+  );
+  assert.equal(lessons[0]?.bestScorePercent, 69);
+  assert.equal(lessons[0]?.statusLabel, "Not yet");
+});
+
 test("buildProfileProgress: handles all lessons complete and empty course cleanly", () => {
   const lessons: ProfileLessonInput[] = [
     { id: "l1", position: 1, title: "One", status: "published" },

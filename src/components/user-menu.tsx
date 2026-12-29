@@ -38,7 +38,7 @@ export async function UserMenu() {
     );
   }
   return (
-    <div className="flex items-center gap-1 sm:gap-2">
+    <div className="flex flex-wrap items-center gap-1 sm:gap-2">
       <SessionRefresher />
       {session.user.role === "admin" && (
         <Link

@@ -25,6 +25,8 @@ serverEnv.BETTER_AUTH_URL = baseURL;
 serverEnv.EMAIL_CAPTURE_FILE = emailCaptureFile;
 serverEnv.NEXT_TELEMETRY_DISABLED = "1";
 delete serverEnv.RESEND_API_KEY;
+// No bot check here: the tests post straight to the API. Empty, so .env.local can't turn it on either.
+serverEnv.TURNSTILE_SECRET_KEY = "";
 
 // Walkthrough video projects, run only by the CI Smoke job on visual PRs (`bun run test:record`).
 // Each gets its own client IP (the auth config trusts x-real-ip) so its sign-up/login stays out of the

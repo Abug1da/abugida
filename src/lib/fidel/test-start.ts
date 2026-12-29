@@ -36,7 +36,7 @@ export function resolveLessonAccess(
 export type StartTestOutcome =
   | { ok: true; sessionId: string; step: number; question: QuestionView; remaining: number; resumed: boolean }
   | { ok: false; reason: "other-lesson"; replaceToken: string }
-  | { ok: false; reason: "error" | "conflict"; error: string };
+  | { ok: false; reason: "error" | "conflict"; error: string; signedOut?: boolean };
 
 interface OpenTestRow {
   id: string;

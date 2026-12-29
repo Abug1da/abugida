@@ -59,9 +59,12 @@ export function toView(q: Question, romanizations: Record<string, string>): Ques
   }
 }
 
+export type TestDone = { score: number; passed: boolean; nextLessonId: string | null };
+
 export type AnswerResult = {
   correct: boolean;
   correctIndex: number;
   next?: { question: QuestionView; remaining: number };
-  done?: { score: number; passed: boolean; nextLessonId: string | null };
+  outOfReach?: boolean; // the Test can't be passed anymore, and the lesson hasn't been passed before
+  done?: TestDone;
 };

@@ -1,16 +1,18 @@
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
+import { captcha } from "better-auth/plugins/captcha";
 import { eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../../db/schema.ts";
 import { type Email, sendEmail } from "../email/send.ts";
-import { resetPassword, verifyEmail } from "../email/templates.ts";
+import { existingAccount, resetPassword, verifyEmail } from "../email/templates.ts";
+import { getEmailDailyCap, getTurnstileKeys } from "../env.ts";
 import { elapsedMs, log } from "../log.ts";
 import { extractRequestId } from "../request-id.ts";
 import { assertSignUpTermsAccepted, stampTermsAcceptedAt, TERMS_ACCEPTED_AT_FIELD } from "./consent.ts";
-import { EMAILS_PER_HOUR, type EmailSendStore, sendLimitedEmail } from "./email-canonical.ts";
+import { emailCaps, type EmailSendKind, type EmailSendStore, sendLimitedEmail } from "./email-canonical.ts";
 import { createPostgresLoginBackoffStore, hashAccountEmail, loginBackoffPlugin } from "./login-backoff.ts";
 import { passwordPolicyPlugin } from "./password-policy.ts";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "./password-rules.ts";
@@ -25,32 +27,46 @@ export const AUTH_RATE_LIMIT_RULES = {
   "/sign-up/email": { window: 15 * 60, max: 5 },
 } as const;
 
+// One Wi-Fi is one IP address, so a class signing up together shares these. Only with the bot check
+// on, which is what stops scripts then.
+const BOT_CHECKED_RATE_LIMIT_RULES = {
+  ...AUTH_RATE_LIMIT_RULES,
+  "/sign-in/email": { window: 60, max: 40 },
+  "/sign-up/email": { window: 15 * 60, max: 40 },
+};
+
+// The longest address email can be delivered to (RFC 5321).
+const MAX_EMAIL_LENGTH = 254;
+
 export function createAuth(db: PostgresJsDatabase<typeof schema>) {
   const loginBackoffStore = createPostgresLoginBackoffStore(db);
+  const turnstile = getTurnstileKeys();
   const emailSendStore: EmailSendStore = {
-    async recordIfUnderCap(emailHash, kind, cap) {
-      // Count and record under a per-inbox lock, so a burst of parallel requests can't all
-      // see "under the cap". The send happens after commit.
+    async recordIfUnderCap(emailHash, kind, caps) {
+      // Count and record under one lock shared by every inbox, so a burst of parallel requests
+      // can't all see "under the cap". The send happens after commit.
       return db.transaction(async (tx) => {
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${emailHash}))`);
-        const [row] = await tx.execute<{ sent: number }>(
-          sql`select count(*)::int as sent from email_send where email_hash = ${emailHash} and sent_at > now() - interval '1 hour'`,
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('email_send'))`);
+        const [row] = await tx.execute<{ inbox: number; total: number }>(
+          sql`select count(*) filter (where email_hash = ${emailHash} and sent_at > now() - interval '1 hour')::int as inbox, count(*)::int as total from email_send where sent_at > now() - interval '1 day'`,
         );
-        if (!row || row.sent >= cap) return false;
+        if (!row || row.inbox >= caps.inboxHourly) return "hourly";
+        if (row.total >= caps.daily) return "daily";
         await tx.insert(schema.emailSend).values({ emailHash, kind });
-        return true;
+        return "recorded";
       });
     },
   };
 
   // Better Auth rate-limits email-sending endpoints per IP; this also caps each canonicalized
   // inbox across all IPs (while still delivering to the exact address typed) so nobody can flood
-  // one inbox or burn the provider's daily quota. Runs in the background so the response time
-  // never hints at whether an account exists.
-  function sendLimited(userId: string, kind: "verify" | "reset", email: Email, request?: Request) {
+  // one inbox, and all inboxes together so nobody can burn the provider's quota. Runs in the
+  // background so the response time never hints at whether an account exists.
+  function sendLimited(userId: string, kind: EmailSendKind, email: Email, request?: Request) {
     const requestId = request ? extractRequestId(request.headers) : undefined;
     const startedAt = performance.now();
-    void sendLimitedEmail(emailSendStore, sendEmail, userId, kind, email, EMAILS_PER_HOUR, requestId).catch((error) =>
+    const caps = emailCaps(kind, getEmailDailyCap());
+    void sendLimitedEmail(emailSendStore, sendEmail, userId, kind, email, caps, requestId).catch((error) =>
       log.error("Auth email delivery failed", {
         requestId,
         route: "auth:email",
@@ -72,9 +88,14 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       maxPasswordLength: MAX_PASSWORD_LENGTH,
       // Keep login open before verification (a banner nudges confirmation), but skip auto-sign-in
       // on sign-up so Better Auth returns a timing-equalized synthetic 200 for existing emails
-      // instead of 422 USER_ALREADY_EXISTS. Clicking the verification link still auto-signs in.
+      // instead of 422 USER_ALREADY_EXISTS.
       requireEmailVerification: false,
       autoSignIn: false,
+      // The page gives the same answer either way; only the inbox's owner learns the account exists.
+      onExistingUserSignUp: async ({ user }, request) => {
+        const url = new URL("/forgot-password", process.env.BETTER_AUTH_URL || request?.url).href;
+        sendLimited(user.id, "existing", existingAccount(user.email, url), request);
+      },
       sendResetPassword: async ({ user, url }, request) =>
         sendLimited(user.id, "reset", resetPassword(user.email, url), request),
       resetPasswordTokenExpiresIn: 60 * 60,
@@ -87,7 +108,8 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
     },
     emailVerification: {
       sendOnSignUp: true,
-      autoSignInAfterVerification: true,
+      // Following the link confirms the address; logging in still takes the password.
+      autoSignInAfterVerification: false,
       expiresIn: 24 * 60 * 60,
       sendVerificationEmail: async ({ user, url }, request) =>
         sendLimited(user.id, "verify", verifyEmail(user.email, url), request),
@@ -112,8 +134,10 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
     // failed-login backoff across IPs is enforced by loginBackoffPlugin below.
     rateLimit: {
       storage: "database",
-      customRules: AUTH_RATE_LIMIT_RULES,
+      customRules: turnstile ? BOT_CHECKED_RATE_LIMIT_RULES : AUTH_RATE_LIMIT_RULES,
     },
+    // It only edits the name and picture, which accounts don't have.
+    disabledPaths: ["/update-user"],
     // Railway's edge overwrites X-Real-IP with the client IP (from CF-Connecting-IP when Cloudflare
     // proxies in front). Re-check after the first deploy that it isn't a proxy address.
     advanced: { ipAddress: { ipAddressHeaders: ["x-real-ip"] } },
@@ -123,6 +147,20 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         // require it, so an unattended signed-in browser can't delete the account.
         if (ctx.path === "/delete-user" && !(typeof ctx.body?.password === "string" && ctx.body.password)) {
           throw new APIError("BAD_REQUEST", { message: "Enter your password to delete your account." });
+        }
+        // Accounts have no name or picture, so sign-up takes neither. Refused here rather than blanked
+        // on save, so the reply stays the same whether or not the address already has an account.
+        if (
+          ctx.path === "/sign-up/email" &&
+          (ctx.body?.name ||
+            ctx.body?.image ||
+            (typeof ctx.body?.email === "string" && ctx.body.email.length > MAX_EMAIL_LENGTH))
+        ) {
+          throw new APIError("BAD_REQUEST", { message: "Sign up with just an email address and a password." });
+        }
+        // Only the signed-in banner asks for this, so a script can't use it without an account.
+        if (ctx.path === "/send-verification-email" && !(await getSessionFromCtx(ctx))) {
+          throw new APIError("UNAUTHORIZED", { message: "Log in to get a new confirmation link." });
         }
         // Server-side 13+ / Terms check so direct POST /api/auth/sign-up/email cannot bypass the form checkbox.
         assertSignUpTermsAccepted(ctx.path, ctx.body);
@@ -135,7 +173,21 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         },
       },
     },
-    plugins: [passwordPolicyPlugin(), loginBackoffPlugin(loginBackoffStore), nextCookies()],
+    plugins: [
+      // Runs after the rate limit and before anything looks up an account.
+      ...(turnstile
+        ? [
+            captcha({
+              provider: "cloudflare-turnstile",
+              secretKey: turnstile.secretKey,
+              endpoints: ["/sign-up/email", "/sign-in/email", "/request-password-reset"],
+            }),
+          ]
+        : []),
+      passwordPolicyPlugin(),
+      loginBackoffPlugin(loginBackoffStore),
+      nextCookies(),
+    ],
   });
 }
 

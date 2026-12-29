@@ -3,6 +3,8 @@ import { getAuth } from "@/lib/auth/server";
 import { elapsedMs, log } from "@/lib/log";
 import { extractRequestId } from "@/lib/request-id";
 
+// Better Auth serves many more routes than the app uses. Only these, and the two with a token below,
+// reach it; anything else answers 404.
 const KNOWN_AUTH_ROUTES = new Set([
   "/api/auth/sign-in/email",
   "/api/auth/sign-up/email",
@@ -17,6 +19,7 @@ const KNOWN_AUTH_ROUTES = new Set([
   "/api/auth/ok",
   "/api/auth/error",
 ]);
+const OTHER_ROUTE = "/api/auth/[other]";
 
 // Map incoming auth URLs to a fixed route template so unknown segments, tokens, or
 // URL-encoded caller input never land in server logs.
@@ -26,9 +29,9 @@ function safeAuthRoute(requestUrl: string): string {
     if (KNOWN_AUTH_ROUTES.has(pathname)) return pathname;
     if (pathname.startsWith("/api/auth/reset-password/")) return "/api/auth/reset-password/[token]";
     if (pathname.startsWith("/api/auth/verify-email/")) return "/api/auth/verify-email/[token]";
-    return "/api/auth/[other]";
+    return OTHER_ROUTE;
   } catch {
-    return "/api/auth/[other]";
+    return OTHER_ROUTE;
   }
 }
 
@@ -39,7 +42,7 @@ async function handleAuthRequest(request: Request): Promise<Response> {
   const method = request.method;
 
   try {
-    const response = await getAuth().handler(request);
+    const response = route === OTHER_ROUTE ? new Response(null, { status: 404 }) : await getAuth().handler(request);
     const duration = elapsedMs(startedAt);
     const status = response.status;
 

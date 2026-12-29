@@ -47,9 +47,9 @@ export default function Page() {
 
       <Section title="Email">
         <p>
-          We only email you about your account: to confirm your address when you sign up, and to reset your password
-          when you ask. No newsletters or marketing. We keep a record of when we sent each one for a day, to stop
-          anyone flooding your inbox.
+          We only email you about your account: to confirm your address when you sign up, to tell you if someone signs
+          up with it again, and to reset your password when you ask. No newsletters or marketing. We keep a record of
+          when we sent each one for a day, to stop anyone flooding your inbox.
         </p>
       </Section>
 
@@ -61,7 +61,10 @@ export default function Page() {
       </Section>
 
       <Section title="Who else handles your data">
-        <p>These services run parts of Abugida for us. None of them may use your data for anything else.</p>
+        <p>
+          These services run parts of Abugida for us. Apart from Turnstile (below), none of them may use your data for
+          anything else.
+        </p>
         <ul>
           <li>
             <strong>Railway</strong> hosts the website and its database, in the United States.
@@ -70,11 +73,14 @@ export default function Page() {
             <strong>Cloudflare</strong> runs our domain&apos;s DNS and proxies traffic to the site (handling TLS
             encryption, caching, and DDoS and abuse protection), which means it sees your IP address and basic request
             details in transit. It also serves our lesson audio and stores our database backups (encrypted at rest) in
-            R2.
+            R2. Its Turnstile check on our sign-up, login and password reset forms looks at details like your IP address
+            and browser type to tell people from bots. Cloudflare also uses those details to make Turnstile better at
+            that, as its{" "}
+            <A href="https://www.cloudflare.com/turnstile-privacy-policy/">Turnstile privacy notice</A> explains.
           </li>
           <li>
-            <strong>Resend</strong> sends our account emails (confirming your address and resetting your password), so
-            it sees your email address and the message, and keeps a log of it for up to 30 days.
+            <strong>Resend</strong> sends our account emails, so it sees your email address and the message, and keeps
+            a log of it for up to 30 days.
           </li>
           <li>
             <strong>Google Workspace</strong> hosts our email, so it handles anything you send to us.

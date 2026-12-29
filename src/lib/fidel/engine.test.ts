@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { nextPublishedLessonId, OPTION_COUNT, validateCourse, type Content } from './content.ts'
-import { createSession, finishSession, lessonStatuses, planTestResume, planTestStart, resumeTarget, submit, type Session } from './engine.ts'
+import { canStillPass, createSession, finishSession, lessonStatuses, PASS_SCORE, planTestResume, planTestStart, resumeTarget, scorePercent, submit, type Session } from './engine.ts'
 import { seedContent } from './seed/index.ts'
 
 function seeded(seed: number) {
@@ -88,6 +88,9 @@ test('session: always 4 options, never two that sound or read the same; row matc
         if (q.type === 'contrast') {
           assert.notEqual(q.subjectId, q.answer, `${lesson.id}: "which row is ${q.subjectId} from?" answers itself`)
           for (const row of q.options) assert.ok(known.has(row), `${lesson.id}: offers untaught row ${row}`)
+        } else {
+          const recording = charOf(ch, q.answer).audioUrl
+          assert.deepEqual(q.options.filter((id) => charOf(ch, id).audioUrl === recording), [q.answer], `${lesson.id}: two answers play one recording`)
         }
       }
     }
@@ -105,6 +108,13 @@ test('session: same-sound fidel get a row-match question, never an ambiguous sou
   }
   const ambiguous = (id: string) => Object.values(ch).some((c) => c.id !== id && c.romanization === charOf(ch, id).romanization)
   assert.ok(qs.every((q) => q.type !== 'produce' || !ambiguous(q.subjectId)))
+})
+
+test('session: a lesson with too few recordings still gets its options', () => {
+  const tiny = clone(content)
+  tiny.lessons = [{ ...at(tiny.lessons, 0), characterIds: [...'ሀሁሂሃ'] }] // ሀ hā and ሃ ha play one recording
+  assert.deepEqual(validateCourse(tiny), [])
+  for (const q of createSession(tiny, at(tiny.lessons, 0), {}, seeded(1)).queue) assert.equal(new Set(q.options).size, OPTION_COUNT)
 })
 
 test('session: drafts never supply distractors or review items', () => {
@@ -146,6 +156,30 @@ test('flow: miss re-asked once; score counts only the lesson’s own characters;
 
   const failed = finishSession(answerAll(createSession(content, l1, {}, seeded(2)), () => false), {})
   assert.equal(failed.passed, false)
+})
+
+test('canStillPass: turns false on the miss that puts the pass mark out of reach, ignoring review and retries', () => {
+  const lesson = at(content.lessons, 1)
+  let session = createSession(content, lesson, {}, seeded(3))
+  const own = new Set(lesson.characterIds)
+  const allowed = own.size - Math.ceil(PASS_SCORE * own.size)
+  let misses = 0
+  while (session.queue.length) {
+    const q = at(session.queue, 0)
+    if (own.has(q.subjectId) && !q.retry) misses++
+    session = submit(session, at(q.options.filter((o) => o !== q.answer), 0)).session
+    assert.equal(canStillPass(session), misses <= allowed)
+  }
+  assert.ok(misses > allowed)
+})
+
+test('scorePercent: shows the pass mark only to a score that passed', () => {
+  assert.equal(scorePercent(23 / 33), 69) // 69.7%, not a pass
+  assert.equal(scorePercent(21 / 30), 70)
+  assert.equal(scorePercent(29 / 50), 58) // 57.99999999999999 in floating point
+  assert.equal(scorePercent(6 / 7), 86)
+  assert.equal(scorePercent(0), 0)
+  assert.equal(scorePercent(1), 100)
 })
 
 test('nextPublishedLessonId: skips drafts, null for the last lesson or an unpublished one', () => {
@@ -218,6 +252,16 @@ test('resumeTarget: ignores inaccessible, unknown, or empty open test sessions',
   // Unknown lesson ID or 0 remaining falls back.
   assert.equal(resumeTarget(content, new Set(), { lessonId: 'missing', remaining: 4 }).kind, 'start')
   assert.equal(resumeTarget(content, new Set(), { lessonId: l1.id, remaining: 0 }).kind, 'start')
+})
+
+test('resumeTarget: a lesson whose test was finished but not passed is a retry', () => {
+  const [l1, l2] = [at(content.lessons, 0), at(content.lessons, 1)]
+  assert.deepEqual(resumeTarget(content, new Set(), null, new Set([l1.id])), { kind: 'retry', lesson: l1, lessonNumber: 1 })
+  assert.deepEqual(resumeTarget(content, new Set([l1.id]), null, new Set([l1.id, l2.id])), { kind: 'retry', lesson: l2, lessonNumber: 2 })
+  assert.equal(resumeTarget(content, new Set([l1.id]), null, new Set([l1.id])).kind, 'next')
+  assert.equal(resumeTarget(content, new Set(), { lessonId: l1.id, remaining: 3 }, new Set([l1.id])).kind, 'in-progress')
+  // The lesson they failed was moved behind one they haven't tried: not a new learner either.
+  assert.equal(resumeTarget(content, new Set(), null, new Set([l2.id])).kind, 'next')
 })
 
 test('resumeTarget: caught-up user gets next unlocked lesson; all-complete and empty courses handled', () => {

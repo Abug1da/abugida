@@ -46,10 +46,10 @@ export default async function Page({ params }: PageProps<"/lessons/[id]">) {
     return c ? [{ fidel: c.id, romanization: c.romanization, audioUrl: c.audioUrl }] : [];
   });
 
-  // Practice asks about earlier lessons' letters too.
-  const letters = earlierPublished(content, lesson)
-    .flatMap((l) => l.characterIds.map((cid) => `${cid}${content.characters[cid]?.romanization}`))
-    .join(" ");
+  // Practice and the Test ask about earlier lessons' letters too.
+  const earlier = earlierPublished(content, lesson).flatMap((l) => l.characterIds);
+  const letters = earlier.map((cid) => `${cid}${content.characters[cid]?.romanization}`).join(" ");
+  const sounds = Object.fromEntries([...earlier, ...lesson.characterIds].map((cid) => [cid, content.characters[cid]?.audioUrl]));
 
   const intro = resolveLessonIntro(lesson);
 
@@ -70,6 +70,7 @@ export default async function Page({ params }: PageProps<"/lessons/[id]">) {
         intro={intro}
         cards={cards}
         practice={practice}
+        sounds={sounds}
         practicePlace={access.status === "preview" ? null : { key: `practice:${viewer.id}:${lesson.id}`, letters }}
         preview={access.status === "preview"}
         alreadyComplete={access.status === "complete"}

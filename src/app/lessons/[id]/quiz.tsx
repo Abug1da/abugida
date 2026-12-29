@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { PASS_SCORE_PERCENT, scorePercent } from "@/lib/fidel/engine";
 import { describeQuizError } from "@/lib/fidel/quiz-error";
 import type { AnswerResult, QuestionView, TestDone } from "@/lib/fidel/view";
+import { ListenButton, useListen } from "./listen";
 
 export type QuizRun = {
   question: QuestionView;
@@ -17,6 +18,9 @@ export type QuizRun = {
 };
 /** Questions to answer, or the result of a Test that already ended. */
 export type QuizStart = QuizRun | { done: TestDone };
+
+/** The recording of each letter a question can be about, if it has one. */
+export type Sounds = Record<string, string | null | undefined>;
 
 type State =
   | { kind: "loading" }
@@ -85,6 +89,7 @@ type QuizDone = { passed: boolean; nextLessonId: string | null };
 /** Shared by Practice (answers checked in the browser) and the Test (answers checked by the server). */
 export function Quiz(props: {
   start: () => Promise<QuizStart>;
+  sounds: Sounds;
   intro?: ReactNode;
   extra?: (done: QuizDone) => ReactNode;
   finishedLabel: string;
@@ -104,6 +109,7 @@ export function Quiz(props: {
   const quizRef = useRef<HTMLDivElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
+  const { listen, problem } = useListen(state.kind === "asking" && !!state.result && !props.hidden);
   const id = useId();
   // Start exactly once per mount: for the Test, starting creates a server session, so a parent
   // re-render must never start another. (Restart remounts the quiz with a new key.)
@@ -238,6 +244,10 @@ export function Quiz(props: {
     showTop(focusRef.current);
   };
 
+  // The letter the question was about: the one shown, or else the right answer.
+  const letter = s.result && (s.question.promptIsFidel ? s.question.prompt : s.question.options[s.result.correctIndex]);
+  const audioUrl = letter && props.sounds[letter];
+
   return (
     <div ref={quizRef} onKeyDown={pickByNumber} className="group/quiz flex max-w-reading flex-col gap-5">
       {props.intro}
@@ -298,40 +308,44 @@ export function Quiz(props: {
         )}
         {/* When focus moves to "Next", its description says the result. Saying it here too would repeat it. */}
         <div
-          className={cn("flex min-h-11 flex-1 items-center justify-between gap-4", s.result?.outOfReach && "flex-wrap")}
+          className="flex min-h-11 flex-1 flex-wrap items-center gap-4"
           aria-live={s.focusNext ? "off" : "polite"}
         >
           {s.result && (
             <>
               {s.result.correct ? (
-                <span id={`${id}-result`} className="text-primary">
+                <span id={`${id}-result`} className="flex-1 text-primary">
                   Correct
                 </span>
               ) : (
-                <span id={`${id}-result`} className="text-destructive">
+                <span id={`${id}-result`} className="flex-1 leading-none text-destructive">
                   Not quite. It&apos;s{" "}
                   <span
                     lang={s.question.optionsAreFidel ? "am" : undefined}
                     translate="no"
-                    className={cn("font-medium text-foreground", s.question.optionsAreFidel && "font-ethiopic text-2xl")}
+                    className={cn("font-medium text-foreground", s.question.optionsAreFidel && "font-ethiopic text-2xl leading-none")}
                   >
                     {s.question.options[s.result.correctIndex]}
                   </span>
                   .
                 </span>
               )}
-              <Button
-                ref={nextRef}
-                disabled={s.busy}
-                aria-describedby={s.focusNext ? `${id}-result ${id}-out-of-reach` : undefined}
-                onKeyDown={(event) => {
-                  // Still held down from answering: only a new press goes on, or the result would flash past.
-                  if (event.key === "Enter" && event.repeat) event.preventDefault();
-                }}
-                onClick={advance}
-              >
-                {s.result.done ? "See result" : "Next"}
-              </Button>
+              {/* "Next" comes first for the keyboard: it gets focus, and Tab goes on to Listen. */}
+              <div className="flex flex-row-reverse flex-wrap gap-2">
+                <Button
+                  ref={nextRef}
+                  disabled={s.busy}
+                  aria-describedby={s.focusNext ? `${id}-result ${id}-out-of-reach` : undefined}
+                  onKeyDown={(event) => {
+                    // Still held down from answering: only a new press goes on, or the result would flash past.
+                    if (event.key === "Enter" && event.repeat) event.preventDefault();
+                  }}
+                  onClick={advance}
+                >
+                  {s.result.done ? "See result" : "Next"}
+                </Button>
+                {letter && audioUrl && <ListenButton fidel={letter} audioUrl={audioUrl} listen={listen} />}
+              </div>
               {s.result.outOfReach && (
                 <div className="flex w-full items-center justify-between gap-4">
                   <span id={`${id}-out-of-reach`}>{`You can't reach ${PASS_SCORE_PERCENT}% this time.`}</span>
@@ -344,6 +358,7 @@ export function Quiz(props: {
           )}
         </div>
       </div>
+      {problem}
     </div>
   );
 }

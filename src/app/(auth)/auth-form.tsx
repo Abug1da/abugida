@@ -51,7 +51,7 @@ export function AuthForm({ mode, turnstileSiteKey }: { mode: "login" | "signup";
             })
           : await authClient.signIn.email({ email, password, fetchOptions: turnstile.fetchOptions });
         if (error) {
-          // The password policy's codes (src/lib/auth/password-policy.ts): the email isn't what's wrong.
+          // These codes are only about the password (too short, too long, common or breached), not the email.
           setError({ message: authErrorMessage(error), passwordOnly: error.code?.startsWith("PASSWORD_") });
           turnstile.reset();
           return;

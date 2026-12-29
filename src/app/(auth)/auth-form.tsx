@@ -46,6 +46,7 @@ export function AuthForm({ mode, turnstileSiteKey }: { mode: "login" | "signup";
     const acceptTerms = formData.get("agree") === "on";
 
     // Without cookies the login isn't kept, so /lessons would send them back to an empty form.
+    // The message says to reload because Firefox keeps blocking them on a page that's already open.
     if (!signup && cookiesBlocked()) {
       setError({
         message:

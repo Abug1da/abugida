@@ -82,6 +82,11 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
     secret: process.env.BETTER_AUTH_SECRET,
     baseURL: process.env.BETTER_AUTH_URL,
     database: drizzleAdapter(db, { provider: "pg", schema }),
+    // Same clean, one-line JSON as the rest of our logs. Leave `level` unset: with one set, Better Auth
+    // also logs every ordinary refusal.
+    logger: {
+      log: (level, message, ...args) => log[level]("Better Auth", { detail: String(message), args }),
+    },
     emailAndPassword: {
       enabled: true,
       minPasswordLength: MIN_PASSWORD_LENGTH,

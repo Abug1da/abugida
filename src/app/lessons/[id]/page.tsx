@@ -46,10 +46,13 @@ export default async function Page({ params }: PageProps<"/lessons/[id]">) {
     return c ? [{ fidel: c.id, romanization: c.romanization, audioUrl: c.audioUrl }] : [];
   });
 
-  // Practice and the Test ask about earlier lessons' letters too.
-  const earlier = earlierPublished(content, lesson).flatMap((l) => l.characterIds);
-  const letters = earlier.map((cid) => `${cid}${content.characters[cid]?.romanization}`).join(" ");
-  const sounds = Object.fromEntries([...earlier, ...lesson.characterIds].map((cid) => [cid, content.characters[cid]?.audioUrl]));
+  // Practice asks about earlier lessons' letters too.
+  const letters = earlierPublished(content, lesson)
+    .flatMap((l) => l.characterIds.map((cid) => `${cid}${content.characters[cid]?.romanization}`))
+    .join(" ");
+
+  // Every letter's, not just this lesson's: an open Test can still ask about one that has since been taken out.
+  const sounds = Object.fromEntries(Object.values(content.characters).flatMap((c) => (c.audioUrl ? [[c.id, c.audioUrl]] : [])));
 
   const intro = resolveLessonIntro(lesson);
 

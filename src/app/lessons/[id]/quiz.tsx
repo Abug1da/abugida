@@ -19,8 +19,8 @@ export type QuizRun = {
 /** Questions to answer, or the result of a Test that already ended. */
 export type QuizStart = QuizRun | { done: TestDone };
 
-/** The recording of each letter a question can be about, if it has one. */
-export type Sounds = Record<string, string | null | undefined>;
+/** The recording of each letter that has one. */
+export type Sounds = Partial<Record<string, string>>;
 
 type State =
   | { kind: "loading" }

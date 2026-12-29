@@ -136,6 +136,8 @@ test("sign-up, email verification, login, lesson test, and reload persistence", 
   await passwordInput.fill("password1234");
   await signUpButton.click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText(/too common/i);
+  await expect(passwordInput).toHaveAttribute("aria-invalid", "true");
+  await expect(emailInput).toHaveAttribute("aria-invalid", "false");
   await expect(page).toHaveURL(/\/signup$/);
 
   // 4. Valid sign-up succeeds and sends a verification email captured by the stubbed sender.

@@ -21,7 +21,7 @@ import { answerTest, dropTest, resumeTest, startTest } from "./actions";
 import { IntroStep } from "./intro-step";
 import { LearnCards, type Card } from "./learn-cards";
 import { loadPractice, savePractice, type PracticePlace, type PracticeQuestion, type PracticeState } from "./practice-place";
-import { ignoreSecondClick, Quiz, type QuizRun, type QuizStart } from "./quiz";
+import { ignoreSecondClick, Quiz, type QuizRun, type QuizStart, type Sounds } from "./quiz";
 
 type StartedTest = {
   sessionId: string;
@@ -43,6 +43,7 @@ export function LessonPlayer(props: {
   intro: LessonIntro | null;
   cards: Card[];
   practice: PracticeQuestion[];
+  sounds: Sounds;
   practicePlace: PracticePlace | null; // null keeps nothing
   preview: boolean;
   alreadyComplete: boolean;
@@ -348,6 +349,7 @@ export function LessonPlayer(props: {
             key={`practice-${practiceRun}`}
             hidden={step !== "practice"}
             start={startPractice}
+            sounds={props.sounds}
             intro={resumedPractice && <PickedUp onStartOver={restartPractice} />}
             finishedLabel="Practice again"
             onFinished={() => setPracticeUnfinished(false)}
@@ -392,6 +394,7 @@ export function LessonPlayer(props: {
           <Quiz
             key={`test-${run}`}
             start={runTest}
+            sounds={props.sounds}
             intro={
               <div className="flex flex-col gap-2">
                 <p className="max-w-reading text-muted-foreground">

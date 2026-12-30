@@ -1,5 +1,5 @@
 import TypingWord from "@/components/typing-word";
-import { Yeseva_One } from "next/font/google";
+import { yeseva } from "@/app/fonts";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
@@ -9,48 +9,16 @@ import { log } from "@/lib/log";
 import { getRequestId } from "@/lib/request-context";
 import { cn } from "@/lib/utils";
 
-const yeseva = Yeseva_One({
-  weight: "400",
-  subsets: ["latin"],
-});
-
-// Placeholder copy and content. The seven forms of ለ show how the script works: one consonant,
-// seven vowel sounds.
-const orders = [
-  { fidel: "ለ", sound: "lä" },
-  { fidel: "ሉ", sound: "lu" },
-  { fidel: "ሊ", sound: "li" },
-  { fidel: "ላ", sound: "la" },
-  { fidel: "ሌ", sound: "le" },
-  { fidel: "ል", sound: "lə" },
-  { fidel: "ሎ", sound: "lo" },
-];
-
-const steps = [
-  {
-    title: "Learn the fidel",
-    body: "Start with the script. Short lessons introduce a few letters at a time, grouped by sound.",
-  },
-  {
-    title: "Practice",
-    body: "Read, listen and answer quick questions until each letter is familiar.",
-  },
-  {
-    title: "Track your progress",
-    body: "Your account remembers what you have finished, so you can pick up where you left off.",
-  },
-];
-
 function LoggedOutCta() {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <Link
   href="/signup"
-  className={`${yeseva.className} inline-flex h-[83px] w-[322px] max-w-full items-center justify-center rounded-full bg-brand-navy text-[30px] text-brand-cream transition-transform hover:scale-105`}
+  className={`${yeseva.className} inline-flex h-[clamp(3rem,8svh,83px)] max-w-full items-center justify-center rounded-full bg-brand-navy px-[1.6em] text-[clamp(1.25rem,3svh,30px)] text-brand-cream transition-transform hover:scale-105`}
 >
   Start Learning
 </Link>
-      <span className={`${yeseva.className} text-lg text-[#192343]`}>
+      <span className={`${yeseva.className} text-lg text-brand-navy`}>
   Free, with no ads.
 </span>
     </div>
@@ -112,27 +80,27 @@ async function HomeCta() {
 
 export default function Home() {
   return (
-    <main className="flex w-full flex-1 flex-col gap-section pb-section [&>section:not(:first-child)]:mx-auto [&>section:not(:first-child)]:w-full [&>section:not(:first-child)]:max-w-page [&>section:not(:first-child)]:px-gutter">
+    <main className="flex w-full flex-1 flex-col">
       <section
-  className="relative flex min-h-screen flex-col gap-6 overflow-hidden p-12 md:-mt-20 md:pt-32"
+  className="relative isolate flex min-h-[calc(100svh-8rem)] flex-col gap-4 overflow-hidden px-6 pt-8 pb-[25vw] md:-mt-20 md:min-h-svh md:px-12 md:pt-[max(5.5rem,13svh)] md:pb-[22svh]"
   style={{
-    background: "radial-gradient(ellipse at 88% 13%, #EB7774 0%, #FFB47B 41%, #FFD0A1 60%, #FFEBC7 80%, #FFF3D7 100%)",
+    background: "var(--homepage-sunset)",
   }}
 >
 
         <div
-  className="absolute top-[8%] right-[10%] flex aspect-square w-[28%] items-center justify-center rounded-full bg-contain bg-no-repeat"
+  className="absolute top-8 right-[5%] -z-20 flex aspect-square w-[28%] items-center justify-center rounded-full bg-contain bg-no-repeat md:top-[max(5rem,11svh)] md:right-[10%] md:max-w-[46svh]"
   style={{ backgroundImage: "url('/sun.svg')" }}
 >
-  <span lang="am" className="font-fidel text-[6vw] text-[#192343]">
+  <span lang="am" className="font-fidel text-[min(6vw,9svh)] text-brand-navy">
     <TypingWord />
   </span>
 </div>
-        <h1 className={`${yeseva.className} text-[#192343] leading-[0.9] tracking-tight`}>
-  <span className="block text-[64px] md:text-[138px]">Learn</span>
-  <span className="block text-[76px] md:text-[167px] text-[#BC3828]">Amharic</span>
+        <h1 className={`${yeseva.className} text-brand-navy leading-[0.9] tracking-tight`}>
+  <span className="block text-[min(11vw,14svh)] md:text-[min(8.5vw,14svh)]">Learn</span>
+  <span className="block text-[min(13vw,17svh)] text-brand-red md:text-[min(10.3vw,17svh)]">Amharic</span>
 </h1>
-        <p className="max-w-reading text-lg leading-relaxed text-muted-foreground">
+        <p className={`${yeseva.className} max-w-reading text-base leading-relaxed text-brand-navy max-md:mt-[5vw] md:w-[52%] lg:text-[clamp(1rem,2svh,1.25rem)]`}>
           Abugida is a free website for learning Amharic, made for people growing up away from Ethiopia. It starts
           with the fidel, the script Amharic is written in.
         </p>
@@ -140,50 +108,15 @@ export default function Home() {
           <HomeCta />
         </Suspense>
         <div
-  className="-mx-12 -mb-12 mt-auto aspect-[1440/420] bg-contain bg-bottom bg-no-repeat"
-  style={{ backgroundImage: "url('/mountains.svg')" }}
-/>
-<div
-  className="pointer-events-none absolute inset-x-0 bottom-0 aspect-[1440/900] bg-contain bg-bottom bg-no-repeat"
-  style={{ backgroundImage: "url('/city.svg')" }}
-/>
-      </section>
-
-      <section aria-labelledby="how-it-works">
-        <h2 id="how-it-works" className="sr-only">
-          How it works
-        </h2>
-        <ul className="grid gap-8 sm:grid-cols-3">
-          {steps.map((step) => (
-            <li key={step.title} className="flex flex-col gap-2 border-t pt-4">
-              <h3 className="text-lg font-semibold">{step.title}</h3>
-              <p className="leading-relaxed text-muted-foreground">{step.body}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section aria-labelledby="fidel-sample" className="flex flex-col gap-6">
-        <div className="flex flex-col gap-2">
-          <h2 id="fidel-sample" className="text-2xl font-semibold tracking-tight">
-            One letter, seven sounds
-          </h2>
-          <p className="max-w-reading leading-relaxed text-muted-foreground">
-            Each fidel letter is a consonant and a vowel together. Change the shape a little and the vowel changes.
-          </p>
-        </div>
-        <ul className="grid grid-cols-7 border-y py-6 text-center">
-          {orders.map((order) => (
-            <li key={order.fidel} className="flex flex-col items-center gap-2">
-              <span lang="am" className="font-fidel text-3xl leading-snug sm:text-5xl md:text-6xl">
-                {order.fidel}
-              </span>
-              <span translate="no" className="text-sm text-muted-foreground">
-                {order.sound}
-              </span>
-            </li>
-          ))}
-        </ul>
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 aspect-[1440/900] origin-bottom bg-bottom bg-no-repeat"
+          style={{
+            backgroundImage: "url('/city.svg'), url('/mountains.svg')",
+            backgroundSize: "100% auto",
+            // Cap the artwork at 88% of the screen height on wide displays.
+            transform: "scaleY(min(1, tan(atan2(88svh, 62.5vw))))",
+          }}
+        />
       </section>
     </main>
   );

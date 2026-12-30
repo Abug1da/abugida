@@ -10,7 +10,7 @@ export default function TypingWord() {
   const [letterIndex, setLetterIndex] = useState(0);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const currentWord = words[wordIndex];
+  const currentWord = words[wordIndex] ?? "";
   useEffect(() => {
     const finished = !isDeleting && letterIndex === currentWord.length;
     const betweenWords = isDeleting && letterIndex === 0;

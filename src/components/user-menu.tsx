@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
+import { yeseva } from "@/app/fonts";
 import { buttonVariants } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/server";
 import { log } from "@/lib/log";
 import { getRequestId } from "@/lib/request-context";
+import { cn } from "@/lib/utils";
 import { SessionRefresher } from "./session-refresher";
 import { SignOutButton } from "./sign-out-button";
 
@@ -27,14 +29,16 @@ export async function UserMenu() {
   const session = await readSession();
   if (!session) {
     return (
-      <div className="flex gap-2">
-        <Link href="/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-          Log in
-        </Link>
-        <Link href="/signup" className={buttonVariants({ size: "sm" })}>
-          Sign up
-        </Link>
-      </div>
+      <Link
+        href="/login"
+        className={cn(
+          buttonVariants({ size: "sm" }),
+          yeseva.className,
+          "h-12 bg-brand-navy px-4 text-xl text-brand-cream hover:bg-brand-navy/90",
+        )}
+      >
+        Sign In
+      </Link>
     );
   }
   return (

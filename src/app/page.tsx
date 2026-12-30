@@ -46,7 +46,7 @@ function LoggedOutCta() {
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <Link
   href="/signup"
-  className={`${yeseva.className} inline-flex h-[83px] w-[322px] max-w-full items-center justify-center rounded-full bg-[#192343] text-[30px] text-[#FFF3D7] transition-transform hover:scale-105`}
+  className={`${yeseva.className} inline-flex h-[83px] w-[322px] max-w-full items-center justify-center rounded-full bg-brand-navy text-[30px] text-brand-cream transition-transform hover:scale-105`}
 >
   Start Learning
 </Link>
@@ -114,7 +114,7 @@ export default function Home() {
   return (
     <main className="flex w-full flex-1 flex-col gap-section pb-section [&>section:not(:first-child)]:mx-auto [&>section:not(:first-child)]:w-full [&>section:not(:first-child)]:max-w-page [&>section:not(:first-child)]:px-gutter">
       <section
-  className="relative flex min-h-[90svh] flex-col gap-6 overflow-hidden p-12"
+  className="relative flex min-h-screen flex-col gap-6 overflow-hidden p-12 md:-mt-20 md:pt-32"
   style={{
     background: "radial-gradient(ellipse at 88% 13%, #EB7774 0%, #FFB47B 41%, #FFD0A1 60%, #FFEBC7 80%, #FFF3D7 100%)",
   }}

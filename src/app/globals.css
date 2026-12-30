@@ -9,6 +9,11 @@
 @import "shadcn/tailwind.css";
 
 /* Maps the variables below to Tailwind utilities. Change values in ":root", not here. */
+@theme {
+  --color-brand-navy: #192343;
+  --color-brand-cream: #fff3d7;
+}
+
 @theme inline {
   /* font-sans, font-heading, font-ethiopic (fidel inside running text), font-fidel (large fidel) */
   --font-sans: var(--font-body);

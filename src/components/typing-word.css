@@ -1,0 +1,38 @@
+.typing-word {
+  white-space: nowrap;
+}
+
+.typing-word::after {
+  content: "";
+  display: inline-block;
+  width: max(2px, 0.045em);
+  height: 0.95em;
+  margin-inline-start: 0.06em;
+  vertical-align: -0.1em;
+  background: currentColor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .typing-word::after {
+    animation: typing-caret-blink 1s step-end infinite;
+  }
+
+  .typing-word:empty::after {
+    animation: typing-caret-pause 1s step-end 1;
+  }
+}
+
+@keyframes typing-caret-pause {
+  25% {
+    opacity: 0;
+  }
+  75% {
+    opacity: 1;
+  }
+}
+
+@keyframes typing-caret-blink {
+  50% {
+    opacity: 0;
+  }
+}

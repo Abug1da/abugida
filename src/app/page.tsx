@@ -1,3 +1,5 @@
+import TypingWord from "@/components/typing-word";
+import { Yeseva_One } from "next/font/google";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
@@ -6,6 +8,11 @@ import { getViewer, loadResumeTarget } from "@/lib/fidel/data";
 import { log } from "@/lib/log";
 import { getRequestId } from "@/lib/request-context";
 import { cn } from "@/lib/utils";
+
+const yeseva = Yeseva_One({
+  weight: "400",
+  subsets: ["latin"],
+});
 
 // Placeholder copy and content. The seven forms of ለ show how the script works: one consonant,
 // seven vowel sounds.
@@ -37,10 +44,15 @@ const steps = [
 function LoggedOutCta() {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <Link href="/signup" className={cn(buttonVariants({ size: "lg" }), "h-11 px-5 text-base")}>
-        Start learning
-      </Link>
-      <span className="text-sm text-muted-foreground">Free, with no ads.</span>
+      <Link
+  href="/signup"
+  className={`${yeseva.className} inline-flex h-[83px] w-[322px] max-w-full items-center justify-center rounded-full bg-[#192343] text-[30px] text-[#FFF3D7] transition-transform hover:scale-105`}
+>
+  Start Learning
+</Link>
+      <span className={`${yeseva.className} text-lg text-[#192343]`}>
+  Free, with no ads.
+</span>
     </div>
   );
 }
@@ -100,14 +112,26 @@ async function HomeCta() {
 
 export default function Home() {
   return (
-    <main className="mx-auto flex w-full max-w-page flex-1 flex-col gap-section px-gutter py-section">
-      <section className="flex flex-col gap-6">
-        <p lang="am" className="font-fidel text-6xl leading-snug text-primary sm:text-7xl">
-          ሀ ለ ሐ መ
-        </p>
-        <h1 className="max-w-reading text-4xl font-semibold tracking-tight sm:text-5xl">
-          Learn to read Amharic.
-        </h1>
+    <main className="flex w-full flex-1 flex-col gap-section pb-section [&>section:not(:first-child)]:mx-auto [&>section:not(:first-child)]:w-full [&>section:not(:first-child)]:max-w-page [&>section:not(:first-child)]:px-gutter">
+      <section
+  className="relative flex min-h-[90svh] flex-col gap-6 overflow-hidden p-12"
+  style={{
+    background: "radial-gradient(ellipse at 88% 13%, #EB7774 0%, #FFB47B 41%, #FFD0A1 60%, #FFEBC7 80%, #FFF3D7 100%)",
+  }}
+>
+
+        <div
+  className="absolute top-[8%] right-[10%] flex aspect-square w-[28%] items-center justify-center rounded-full bg-contain bg-no-repeat"
+  style={{ backgroundImage: "url('/sun.svg')" }}
+>
+  <span lang="am" className="font-fidel text-[6vw] text-[#192343]">
+    <TypingWord />
+  </span>
+</div>
+        <h1 className={`${yeseva.className} text-[#192343] leading-[0.9] tracking-tight`}>
+  <span className="block text-[64px] md:text-[138px]">Learn</span>
+  <span className="block text-[76px] md:text-[167px] text-[#BC3828]">Amharic</span>
+</h1>
         <p className="max-w-reading text-lg leading-relaxed text-muted-foreground">
           Abugida is a free website for learning Amharic, made for people growing up away from Ethiopia. It starts
           with the fidel, the script Amharic is written in.
@@ -115,6 +139,14 @@ export default function Home() {
         <Suspense fallback={<LoggedOutCta />}>
           <HomeCta />
         </Suspense>
+        <div
+  className="-mx-12 -mb-12 mt-auto aspect-[1440/420] bg-contain bg-bottom bg-no-repeat"
+  style={{ backgroundImage: "url('/mountains.svg')" }}
+/>
+<div
+  className="pointer-events-none absolute inset-x-0 bottom-0 aspect-[1440/900] bg-contain bg-bottom bg-no-repeat"
+  style={{ backgroundImage: "url('/city.svg')" }}
+/>
       </section>
 
       <section aria-labelledby="how-it-works">

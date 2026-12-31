@@ -28,12 +28,6 @@ function createMemoryBackoffStore() {
       records.set(emailHash, computeNextBackoffState(existing, now));
       return null;
     },
-    async giveBackTry(emailHash) {
-      const existing = records.get(emailHash);
-      if (!existing) return;
-      if (existing.failures <= 1) records.delete(emailHash);
-      else records.set(emailHash, { ...existing, failures: existing.failures - 1, lockedUntil: null });
-    },
     async clear(emailHash) {
       records.delete(emailHash);
     },
@@ -330,18 +324,6 @@ test("per-account backoff: successful sign-in on an alias account does not clear
   assert.equal(locked.headers.get("retry-after"), "30");
 });
 
-test("per-account backoff: ignores malformed email BAD_REQUEST responses", async () => {
-  const { auth, backoff } = makeAuth({ enableIpRateLimit: false });
-
-  for (let i = 0; i < 6; i++) {
-    const res = await auth.handler(
-      authPost("/sign-in/email", { email: "not-an-email", password: "wrong-password-123" }, `203.0.113.${i + 40}`),
-    );
-    assert.equal(res.status, 400);
-  }
-  assert.equal(backoff.records.size, 0);
-});
-
 test("per-account backoff: logins sent together count one by one", async () => {
   const { auth } = makeAuth();
   const signUp = await auth.handler(
@@ -363,20 +345,4 @@ test("per-account backoff: logins sent together count one by one", async () => {
     assert.equal(statuses.filter((status) => status === 401).length, LOGIN_BACKOFF_FREE_FAILURES, email);
     assert.equal(statuses.filter((status) => status === 429).length, 20 - LOGIN_BACKOFF_FREE_FAILURES, email);
   }
-});
-
-test("per-account backoff: only wrong passwords use up tries, and the right one still works on the last", async () => {
-  const { auth, backoff } = makeAuth();
-  const email = "last-try@example.com";
-  const password = "unique-strong-passphrase-2026!";
-  const signIn = async (tried: string) =>
-    (await auth.handler(authPost("/sign-in/email", { email, password: tried }, "203.0.113.190"))).status;
-  const signUp = await auth.handler(authPost("/sign-up/email", { name: "", email, password }, "203.0.113.190"));
-  assert.equal(signUp.status, 200);
-
-  for (let i = 1; i < LOGIN_BACKOFF_FREE_FAILURES; i++) assert.equal(await signIn("wrong-password-123"), 401);
-  // Refused before the password is checked, so it neither starts a pause nor uses up the last try.
-  assert.equal(await signIn("x".repeat(MAX_PASSWORD_LENGTH + 1)), 400);
-  assert.equal(await signIn(password), 200);
-  assert.equal(backoff.records.size, 0);
 });

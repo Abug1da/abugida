@@ -1,7 +1,7 @@
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { createHash } from "node:crypto";
-import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../../db/schema.ts";
 
@@ -26,12 +26,11 @@ export interface LoginBackoffRecord {
 
 export interface LoginBackoffStore {
   /**
-   * Counts a login try before its password is checked, as if it had failed. Returns null when the
-   * try may go ahead. During a pause it counts nothing and returns when the pause ends.
+   * Counts a login try as failed, before its password is checked; `clear` undoes it if the login
+   * works. Returns null when the try may go ahead. During a pause it counts nothing and returns
+   * when the pause ends.
    */
   countTry(emailHash: string, now: Date): Promise<Date | null>;
-  /** Takes back a counted try that was refused for something other than a wrong email or password. */
-  giveBackTry(emailHash: string): Promise<void>;
   clear(emailHash: string): Promise<void>;
 }
 
@@ -103,17 +102,6 @@ export function createPostgresLoginBackoffStore(db: PostgresJsDatabase<typeof sc
       return row?.lockedUntil ?? now;
     },
 
-    async giveBackTry(emailHash: string): Promise<void> {
-      // Nobody else gets in during a pause, so if there is one, it's there because of this try.
-      await db
-        .update(schema.loginBackoff)
-        .set({ failures: sql`${schema.loginBackoff.failures} - 1`, lockedUntil: null })
-        .where(eq(schema.loginBackoff.emailHash, emailHash));
-      await db
-        .delete(schema.loginBackoff)
-        .where(and(eq(schema.loginBackoff.emailHash, emailHash), lte(schema.loginBackoff.failures, 0)));
-    },
-
     async clear(emailHash: string): Promise<void> {
       await db.delete(schema.loginBackoff).where(eq(schema.loginBackoff.emailHash, emailHash));
     },
@@ -125,14 +113,6 @@ function extractEmail(body: unknown): string | null {
   const email = (body as { email?: unknown }).email;
   if (typeof email !== "string" || email.trim().length === 0) return null;
   return email;
-}
-
-function isInvalidCredentialsError(returned: unknown): boolean {
-  return (
-    returned instanceof APIError &&
-    returned.statusCode === 401 &&
-    returned.body?.code === "INVALID_EMAIL_OR_PASSWORD"
-  );
 }
 
 /**
@@ -176,13 +156,8 @@ export function loginBackoffPlugin(
           handler: createAuthMiddleware(async (ctx) => {
             const email = extractEmail(ctx.body);
             if (!email) return;
-            const emailHash = hashAccountEmail(email);
-            // A wrong email or password stays counted.
-            if (isInvalidCredentialsError(ctx.context.returned)) return;
-            if (ctx.context.newSession) {
-              await store.clear(emailHash);
-            } else {
-              await store.giveBackTry(emailHash);
+            if (!(ctx.context.returned instanceof APIError) && ctx.context.newSession) {
+              await store.clear(hashAccountEmail(email));
             }
           }),
         },

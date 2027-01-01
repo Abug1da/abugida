@@ -17,7 +17,7 @@ export function AuthForm({ mode, turnstileSiteKey }: { mode: "login" | "signup";
   const signup = mode === "signup";
   const router = useRouter();
   const [submittedEmail, setSubmittedEmail] = useState<string>();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<{ message: string; passwordOnly?: boolean }>();
   const [pending, startTransition] = useTransition();
   const hydrated = useHydrated();
   const doneRef = useRef<HTMLParagraphElement>(null);
@@ -51,12 +51,13 @@ export function AuthForm({ mode, turnstileSiteKey }: { mode: "login" | "signup";
             })
           : await authClient.signIn.email({ email, password, fetchOptions: turnstile.fetchOptions });
         if (error) {
-          setError(authErrorMessage(error));
+          // These codes are only about the password (too short, too long, common or breached), not the email.
+          setError({ message: authErrorMessage(error), passwordOnly: error.code?.startsWith("PASSWORD_") });
           turnstile.reset();
           return;
         }
       } catch {
-        setError("Couldn't reach the server. Check your connection and try again.");
+        setError({ message: "Couldn't reach the server. Check your connection and try again." });
         turnstile.renew();
         return;
       }
@@ -68,6 +69,8 @@ export function AuthForm({ mode, turnstileSiteKey }: { mode: "login" | "signup";
       router.refresh();
     });
   }
+
+  const emailInvalid = !!error && !error.passwordOnly;
 
   if (submittedEmail) {
     return (
@@ -113,8 +116,8 @@ export function AuthForm({ mode, turnstileSiteKey }: { mode: "login" | "signup";
               type="email"
               autoComplete="email"
               required
-              aria-invalid={!!error}
-              aria-describedby={error ? "auth-error" : undefined}
+              aria-invalid={emailInvalid}
+              aria-describedby={emailInvalid ? "auth-error" : undefined}
               className="h-11"
             />
           </div>
@@ -166,7 +169,7 @@ export function AuthForm({ mode, turnstileSiteKey }: { mode: "login" | "signup";
           )}
           {error && (
             <p id="auth-error" role="alert" className="text-sm text-destructive">
-              {error}
+              {error.message}
             </p>
           )}
           {turnstile.widget}

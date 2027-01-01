@@ -12,12 +12,20 @@ import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password-rules";
 import { useHydrated } from "@/lib/use-hydrated";
 import { authErrorMessage, useTurnstile } from "./turnstile";
 
+/** Tries one, because Chrome's navigator.cookieEnabled stays true when its settings block cookies. */
+function cookiesBlocked(): boolean {
+  document.cookie = "cookie_check=1";
+  const kept = document.cookie.includes("cookie_check=1");
+  document.cookie = "cookie_check=; max-age=0";
+  return !kept;
+}
+
 // Goes through /api/auth (not a server action) so Better Auth's rate limiting applies.
 export function AuthForm({ mode, turnstileSiteKey }: { mode: "login" | "signup"; turnstileSiteKey?: string }) {
   const signup = mode === "signup";
   const router = useRouter();
   const [submittedEmail, setSubmittedEmail] = useState<string>();
-  const [error, setError] = useState<{ message: string; passwordOnly?: boolean }>();
+  const [error, setError] = useState<{ message: string; passwordOnly?: boolean; cookies?: boolean }>();
   const [pending, startTransition] = useTransition();
   const hydrated = useHydrated();
   const doneRef = useRef<HTMLParagraphElement>(null);
@@ -36,6 +44,17 @@ export function AuthForm({ mode, turnstileSiteKey }: { mode: "login" | "signup";
     const email = String(formData.get("email") ?? "").trim();
     const password = String(formData.get("password") ?? "");
     const acceptTerms = formData.get("agree") === "on";
+
+    // Without cookies the login isn't kept, so /lessons would send them back to an empty form.
+    // The message says to reload because Firefox keeps blocking them on a page that's already open.
+    if (!signup && cookiesBlocked()) {
+      setError({
+        message:
+          "Your browser is blocking cookies, and you need them to log in. Allow cookies for this site, then reload this page.",
+        cookies: true,
+      });
+      return;
+    }
 
     startTransition(async () => {
       setError(undefined);
@@ -70,7 +89,8 @@ export function AuthForm({ mode, turnstileSiteKey }: { mode: "login" | "signup";
     });
   }
 
-  const emailInvalid = !!error && !error.passwordOnly;
+  const passwordInvalid = !!error && !error.cookies;
+  const emailInvalid = passwordInvalid && !error.passwordOnly;
 
   if (submittedEmail) {
     return (
@@ -130,8 +150,8 @@ export function AuthForm({ mode, turnstileSiteKey }: { mode: "login" | "signup";
               autoComplete={signup ? "new-password" : "current-password"}
               minLength={signup ? MIN_PASSWORD_LENGTH : undefined}
               required
-              aria-invalid={!!error}
-              aria-describedby={error ? "auth-error" : undefined}
+              aria-invalid={passwordInvalid}
+              aria-describedby={passwordInvalid ? "auth-error" : undefined}
               className="h-11"
             />
             {signup ? (

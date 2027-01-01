@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { buttonVariants } from "@/components/ui/button";
-import { getViewer, loadContent, loadOpenTestSession, loadTested } from "@/lib/fidel/data";
+import { getViewer } from "@/lib/auth/viewer";
+import { loadContent, loadOpenTestSession, loadTested } from "@/lib/fidel/data";
 import { lessonStatuses, resumeTarget } from "@/lib/fidel/engine";
 import { cn } from "@/lib/utils";
 

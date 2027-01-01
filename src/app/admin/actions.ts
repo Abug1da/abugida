@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { ADMIN_ACCESS_DENIED } from "@/lib/auth/admin-guard";
+import { getViewer } from "@/lib/auth/viewer";
 import { createFidelAdminStore } from "@/lib/fidel/admin-db";
 import {
   createLessonOp,
@@ -15,7 +16,6 @@ import {
   type LessonStatusValue,
   type SaveLessonInput,
 } from "@/lib/fidel/admin-mutations";
-import { getViewer } from "@/lib/fidel/data";
 import { elapsedMs, log } from "@/lib/log";
 import { getRequestId } from "@/lib/request-context";
 

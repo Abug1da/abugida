@@ -7,7 +7,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getDb } from "@/db";
 import { lesson, lessonResult } from "@/db/schema";
-import { getViewer } from "@/lib/fidel/data";
+import { getViewer } from "@/lib/auth/viewer";
 import { cn } from "@/lib/utils";
 import { formatBestScore, loadProfileView } from "./progress";
 

@@ -1,7 +1,7 @@
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { createHash } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../../db/schema.ts";
 
@@ -25,8 +25,12 @@ export interface LoginBackoffRecord {
 }
 
 export interface LoginBackoffStore {
-  getLockedUntil(emailHash: string): Promise<Date | null>;
-  recordFailure(emailHash: string, now: Date): Promise<void>;
+  /**
+   * Counts a login try as failed, before its password is checked; `clear` undoes it if the login
+   * works. Returns null when the try may go ahead. During a pause it counts nothing and returns
+   * when the pause ends.
+   */
+  countTry(emailHash: string, now: Date): Promise<Date | null>;
   clear(emailHash: string): Promise<void>;
 }
 
@@ -64,21 +68,13 @@ export function computeNextBackoffState(
 
 export function createPostgresLoginBackoffStore(db: PostgresJsDatabase<typeof schema>): LoginBackoffStore {
   return {
-    async getLockedUntil(emailHash: string): Promise<Date | null> {
-      const [row] = await db
-        .select({ lockedUntil: schema.loginBackoff.lockedUntil })
-        .from(schema.loginBackoff)
-        .where(eq(schema.loginBackoff.emailHash, emailHash));
-      return row?.lockedUntil ?? null;
-    },
-
-    async recordFailure(emailHash: string, now: Date): Promise<void> {
+    async countTry(emailHash: string, now: Date): Promise<Date | null> {
       const initial = computeNextBackoffState(null, now);
       const nowIso = now.toISOString();
       const staleCutoffIso = new Date(now.getTime() - LOGIN_BACKOFF_WINDOW_MS).toISOString();
 
-      // Single atomic upsert so a concurrent `clear()` cannot be overwritten by a stale read.
-      await db
+      // One upsert both decides and counts. No row back means there is a pause.
+      const counted = await db
         .insert(schema.loginBackoff)
         .values({
           emailHash,
@@ -93,7 +89,17 @@ export function createPostgresLoginBackoffStore(db: PostgresJsDatabase<typeof sc
             lockedUntil: sql`CASE WHEN ${schema.loginBackoff.updatedAt} <= ${staleCutoffIso}::timestamp OR ${schema.loginBackoff.failures} + 1 < ${LOGIN_BACKOFF_FREE_FAILURES}::integer THEN NULL ELSE ${nowIso}::timestamp + make_interval(secs => LEAST(${LOGIN_BACKOFF_BASE_SECONDS}::double precision * POWER(2::double precision, LEAST(${schema.loginBackoff.failures} + 1 - ${LOGIN_BACKOFF_FREE_FAILURES}::integer, ${MAX_BACKOFF_EXPONENT}::integer)::double precision), ${LOGIN_BACKOFF_MAX_SECONDS}::double precision)) END`,
             updatedAt: now,
           },
-        });
+          setWhere: or(isNull(schema.loginBackoff.lockedUntil), lte(schema.loginBackoff.lockedUntil, now)),
+        })
+        .returning({ failures: schema.loginBackoff.failures });
+      if (counted.length > 0) return null;
+
+      const [row] = await db
+        .select({ lockedUntil: schema.loginBackoff.lockedUntil })
+        .from(schema.loginBackoff)
+        .where(eq(schema.loginBackoff.emailHash, emailHash));
+      // The pause can be cleared between the two queries. The try wasn't counted, so it still waits.
+      return row?.lockedUntil ?? now;
     },
 
     async clear(emailHash: string): Promise<void> {
@@ -107,14 +113,6 @@ function extractEmail(body: unknown): string | null {
   const email = (body as { email?: unknown }).email;
   if (typeof email !== "string" || email.trim().length === 0) return null;
   return email;
-}
-
-function isInvalidCredentialsError(returned: unknown): boolean {
-  return (
-    returned instanceof APIError &&
-    returned.statusCode === 401 &&
-    returned.body?.code === "INVALID_EMAIL_OR_PASSWORD"
-  );
 }
 
 /**
@@ -140,8 +138,8 @@ export function loginBackoffPlugin(
             if (!email) return;
             const emailHash = hashAccountEmail(email);
             const now = getNow();
-            const lockedUntil = await store.getLockedUntil(emailHash);
-            if (lockedUntil && lockedUntil.getTime() > now.getTime()) {
+            const lockedUntil = await store.countTry(emailHash, now);
+            if (lockedUntil) {
               const retryAfter = Math.max(1, Math.ceil((lockedUntil.getTime() - now.getTime()) / 1_000));
               throw new APIError(
                 "TOO_MANY_REQUESTS",
@@ -158,12 +156,8 @@ export function loginBackoffPlugin(
           handler: createAuthMiddleware(async (ctx) => {
             const email = extractEmail(ctx.body);
             if (!email) return;
-            const emailHash = hashAccountEmail(email);
-            const returned = ctx.context.returned;
-            if (isInvalidCredentialsError(returned)) {
-              await store.recordFailure(emailHash, getNow());
-            } else if (!(returned instanceof APIError) && ctx.context.newSession) {
-              await store.clear(emailHash);
+            if (!(ctx.context.returned instanceof APIError) && ctx.context.newSession) {
+              await store.clear(hashAccountEmail(email));
             }
           }),
         },

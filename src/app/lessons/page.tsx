@@ -63,7 +63,7 @@ export default async function Page() {
                     : resume.kind === "retry"
                       ? "Practice, then take the test again."
                       : resume.kind === "next"
-                        ? "Pick up where you left off."
+                        ? "Learn the letters, practice them, then take the test."
                         : "Start with your first lesson."}
                 </span>
               </div>

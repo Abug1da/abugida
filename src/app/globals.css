@@ -9,6 +9,13 @@
 @import "shadcn/tailwind.css";
 
 /* Maps the variables below to Tailwind utilities. Change values in ":root", not here. */
+@theme {
+  --color-brand-navy: #192343;
+  --color-city-night: #151e3c;
+  --color-brand-cream: #fff3d7;
+  --color-brand-red: #bc3828;
+}
+
 @theme inline {
   /* font-sans, font-heading, font-ethiopic (fidel inside running text), font-fidel (large fidel) */
   --font-sans: var(--font-body);
@@ -66,6 +73,14 @@
 }
 
 :root {
+  --homepage-sunset: radial-gradient(
+    ellipse at 88% 13%,
+    #EB7774 0%,
+    #FFB47B 41%,
+    #FFD0A1 60%,
+    #FFEBC7 80%,
+    #FFF3D7 100%
+  );
   color-scheme: light dark;
 
   /* Fonts. "--font-latin" and the two "--font-noto-*" variables come from layout.tsx. */

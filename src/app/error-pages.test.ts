@@ -68,6 +68,7 @@ function resolveLocalFile(basePath: string): string | null {
 const VIRTUAL_JSX_URL = pathToFileURL(path.join(SRC_ROOT, "__virtual__/jsx-runtime.mjs")).href;
 const VIRTUAL_FONT_URL = pathToFileURL(path.join(SRC_ROOT, "__virtual__/next-font-google.mjs")).href;
 const VIRTUAL_LINK_URL = pathToFileURL(path.join(SRC_ROOT, "__virtual__/next-link.mjs")).href;
+const VIRTUAL_IMAGE_URL = pathToFileURL(path.join(SRC_ROOT, "__virtual__/next-image.mjs")).href;
 const VIRTUAL_CSS_URL = pathToFileURL(path.join(SRC_ROOT, "__virtual__/empty.css.mjs")).href;
 
 registerHooks({
@@ -78,8 +79,11 @@ registerHooks({
     if (specifier === "next/font/google") {
       return { url: VIRTUAL_FONT_URL, shortCircuit: true };
     }
-    if (specifier === "next/link") {
+      if (specifier === "next/link") {
       return { url: VIRTUAL_LINK_URL, shortCircuit: true };
+    }
+    if (specifier === "next/image") {
+      return { url: VIRTUAL_IMAGE_URL, shortCircuit: true };
     }
     if (specifier.endsWith(".css")) {
       return { url: VIRTUAL_CSS_URL, shortCircuit: true };
@@ -123,6 +127,7 @@ registerHooks({
         source: `
           const font = (opts) => ({ variable: opts?.variable ?? "--font-mock" });
           export const Hanken_Grotesk = font;
+          export const Yeseva_One = font;
           export const Noto_Sans_Ethiopic = font;
           export const Noto_Serif_Ethiopic = font;
         `,
@@ -136,6 +141,18 @@ registerHooks({
           import React from "react";
           export default function Link({ href, children, ...rest }) {
             return React.createElement("a", { href: typeof href === "string" ? href : String(href), ...rest }, children);
+          }
+        `,
+      };
+    }
+      if (url === VIRTUAL_IMAGE_URL) {
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: `
+          import React from "react";
+          export default function Image(props) {
+            return React.createElement("img", props);
           }
         `,
       };

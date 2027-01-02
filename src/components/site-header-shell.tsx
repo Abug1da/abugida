@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -9,12 +10,16 @@ export function SiteHeaderShell({ children }: { children?: ReactNode }) {
       <div className="mx-auto flex min-h-14 w-full max-w-page flex-wrap items-center justify-between gap-x-2 gap-y-1 px-gutter py-1.5">
         <nav className="flex items-center gap-1 sm:gap-4">
           <Link href="/" className="inline-flex min-h-11 items-center font-heading text-lg font-semibold">
-            <span className="inline-flex items-baseline gap-2">
-              Abugida
-              <span lang="am" className="font-ethiopic text-base font-medium text-primary">
-                አቡጊዳ
-              </span>
-            </span>
+           <span className="inline-flex items-center gap-4">
+  <Image
+  src="/logo.svg"
+  alt="አቡጊዳ"
+  width={40}
+  height={40}
+  className="scale-150"
+/>
+  Abugida
+</span>
           </Link>
           <Link
             href="/lessons"

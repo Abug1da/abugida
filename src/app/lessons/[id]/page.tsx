@@ -4,6 +4,7 @@ import { getViewer } from "@/lib/auth/viewer";
 import { earlierPublished } from "@/lib/fidel/content";
 import { lessonAccess, loadOpenTestSession, loadProgress } from "@/lib/fidel/data";
 import { createSession } from "@/lib/fidel/engine";
+import { learnRows } from "@/lib/fidel/learn";
 import { resolveLessonIntro } from "@/lib/fidel/steps";
 import { romanizationsFor, toView } from "@/lib/fidel/view";
 import { LessonPlayer } from "./lesson-player";
@@ -42,11 +43,6 @@ export default async function Page({ params }: PageProps<"/lessons/[id]">) {
   } catch (error) {
     if (access.status !== "preview") throw error;
   }
-  const cards = lesson.characterIds.flatMap((cid) => {
-    const c = content.characters[cid];
-    return c ? [{ fidel: c.id, romanization: c.romanization, audioUrl: c.audioUrl }] : [];
-  });
-
   // Practice asks about earlier lessons' letters too.
   const letters = earlierPublished(content, lesson)
     .flatMap((l) => l.characterIds.map((cid) => `${cid}${content.characters[cid]?.romanization}`))
@@ -72,7 +68,7 @@ export default async function Page({ params }: PageProps<"/lessons/[id]">) {
         lessonId={lesson.id}
         lessonTitle={lesson.title}
         intro={intro}
-        cards={cards}
+        rows={learnRows(content, lesson)}
         practice={practice}
         sounds={sounds}
         practicePlace={access.status === "preview" ? null : { key: `practice:${viewer.id}:${lesson.id}`, letters }}

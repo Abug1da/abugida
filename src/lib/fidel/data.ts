@@ -1,10 +1,9 @@
 import "server-only";
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
-import { cache } from "react";
 import type { Db, Tx } from "@/db";
 import { getDb } from "@/db";
 import { character, characterProgress, contrastGroup, fidelFamily, lesson, lessonCharacter, lessonResult, testSession, user } from "@/db/schema";
-import { getSession } from "@/lib/auth/server";
+import type { Viewer } from "@/lib/auth/viewer";
 import { toFidelOrder, type Character, type Content, type Lesson } from "./content";
 import { resumeTarget, type Progress, type ResumeTarget } from "./engine";
 import { resolveLessonAccess, type LessonAccessResult } from "./test-start";
@@ -161,14 +160,6 @@ export async function loadResumeTarget(userId: string, db: Db = getDb()): Promis
   ]);
   return resumeTarget(content, completed, openTest, tested);
 }
-
-type Viewer = { id: string; email: string; isAdmin: boolean };
-
-export const getViewer = cache(async (): Promise<Viewer | null> => {
-  const session = await getSession();
-  if (!session) return null;
-  return { id: session.user.id, email: session.user.email, isAdmin: session.user.role === "admin" };
-});
 
 /** May this viewer open this lesson? Learners: published and unlocked. Admins: anything, as a
     preview (drafts and locked lessons included), and previews never write progress. */

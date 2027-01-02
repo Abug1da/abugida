@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { getViewer } from "@/lib/auth/viewer";
 import { earlierPublished } from "@/lib/fidel/content";
-import { getViewer, lessonAccess, loadOpenTestSession, loadProgress } from "@/lib/fidel/data";
+import { lessonAccess, loadOpenTestSession, loadProgress } from "@/lib/fidel/data";
 import { createSession } from "@/lib/fidel/engine";
 import { resolveLessonIntro } from "@/lib/fidel/steps";
 import { romanizationsFor, toView } from "@/lib/fidel/view";
